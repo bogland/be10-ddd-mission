@@ -1,6 +1,8 @@
 package com.back.initData;
 
+import com.back.entity.Member;
 import com.back.service.MemberService;
+import com.back.service.PostService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
@@ -14,15 +16,20 @@ public class DataInit {
     // 같은 클래스 안에서 직접 호출하면 @Transactional 이 적용되지 않으므로, 프록시(self)를 거쳐 호출한다.
     private final DataInit self;
     private final MemberService memberService;
+    private final PostService postService;
 
-    public DataInit(@Lazy DataInit self, MemberService memberService) {
+    public DataInit(@Lazy DataInit self, MemberService memberService, PostService postService) {
         this.self = self;
         this.memberService = memberService;
+        this.postService = postService;
     }
 
     @Bean
     public ApplicationRunner baseInitDataRunner() {
-        return _ -> self.makeBaseMembers();
+        return _ -> {
+            self.makeBaseMembers();
+            self.makeBasePosts();
+        };
     }
 
     @Transactional
@@ -38,5 +45,24 @@ public class DataInit {
         memberService.join("user3", "1234", "사용자3");
 
         log.debug("기본 회원 {}명 생성", memberService.count());
+    }
+
+    @Transactional
+    public void makeBasePosts() {
+        // 이미 글이 있으면 건너뛴다.
+        if (postService.count() > 0) return;
+
+        Member user1 = memberService.findByUsername("user1").orElseThrow();
+        Member user2 = memberService.findByUsername("user2").orElseThrow();
+        Member user3 = memberService.findByUsername("user3").orElseThrow();
+
+        postService.write(user1, "제목1", "내용1");
+        postService.write(user1, "제목2", "내용2");
+        postService.write(user1, "제목3", "내용3");
+        postService.write(user2, "제목4", "내용4");
+        postService.write(user2, "제목5", "내용5");
+        postService.write(user3, "제목6", "내용6");
+
+        log.debug("기본 글 {}개 생성", postService.count());
     }
 }

@@ -1,17 +1,23 @@
 package com.back;
 
 import com.back.entity.Member;
+import com.back.entity.Post;
 import com.back.exception.DomainException;
 import com.back.initData.DataInit;
 import com.back.repository.MemberRepository;
+import com.back.repository.PostRepository;
 import com.back.service.MemberService;
+import com.back.service.PostService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +29,10 @@ class BackApplicationTests {
     private MemberService memberService;
     @Autowired
     private MemberRepository memberRepository;
+    @Autowired
+    private PostService postService;
+    @Autowired
+    private PostRepository postRepository;
     @Autowired
     private DataInit dataInit;
 
@@ -57,5 +67,31 @@ class BackApplicationTests {
                 .isEqualTo("409-1");
 
         assertThat(memberService.count()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("기본 글 6개가 user1 3개, user2 2개, user3 1개로 생성된다")
+    @Transactional
+    void t4() {
+        List<Post> posts = postRepository.findAll();
+
+        assertThat(posts).extracting(Post::getId).containsExactly(1, 2, 3, 4, 5, 6);
+
+        Map<Integer, Long> countByAuthorId = posts.stream()
+                .collect(Collectors.groupingBy(post -> post.getAuthor().getId(), Collectors.counting()));
+
+        assertThat(countByAuthorId).containsOnly(
+                Map.entry(4, 3L),
+                Map.entry(5, 2L),
+                Map.entry(6, 1L)
+        );
+    }
+
+    @Test
+    @DisplayName("초기화를 다시 실행해도 글이 늘지 않는다")
+    void t5() {
+        dataInit.makeBasePosts();
+
+        assertThat(postService.count()).isEqualTo(6);
     }
 }
