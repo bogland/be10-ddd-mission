@@ -2,6 +2,7 @@ package com.back;
 
 import com.back.entity.Member;
 import com.back.entity.Post;
+import com.back.entity.PostComment;
 import com.back.exception.DomainException;
 import com.back.initData.DataInit;
 import com.back.repository.MemberRepository;
@@ -93,5 +94,51 @@ class BackApplicationTests {
         dataInit.makeBasePosts();
 
         assertThat(postService.count()).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("기본 댓글 8개가 글별 3/2/2/1개, 작성자별 3/3/2개로 생성된다")
+    @Transactional
+    void t6() {
+        List<PostComment> comments = postRepository.findAll().stream()
+                .flatMap(post -> post.getComments().stream())
+                .toList();
+
+        assertThat(comments).hasSize(8);
+        assertThat(comments).extracting(PostComment::getContent).containsExactlyInAnyOrder(
+                "댓글1", "댓글2", "댓글3", "댓글4", "댓글5", "댓글6", "댓글7", "댓글8"
+        );
+
+        Map<Integer, Long> countByPostId = comments.stream()
+                .collect(Collectors.groupingBy(comment -> comment.getPost().getId(), Collectors.counting()));
+
+        assertThat(countByPostId).containsOnly(
+                Map.entry(1, 3L),
+                Map.entry(2, 2L),
+                Map.entry(3, 2L),
+                Map.entry(4, 1L)
+        );
+
+        Map<String, Long> countByAuthor = comments.stream()
+                .collect(Collectors.groupingBy(comment -> comment.getAuthor().getUsername(), Collectors.counting()));
+
+        assertThat(countByAuthor).containsOnly(
+                Map.entry("user1", 3L),
+                Map.entry("user2", 3L),
+                Map.entry("user3", 2L)
+        );
+    }
+
+    @Test
+    @DisplayName("초기화를 다시 실행해도 댓글이 늘지 않는다")
+    @Transactional
+    void t7() {
+        dataInit.makeBasePostComments();
+
+        long commentCount = postRepository.findAll().stream()
+                .mapToLong(post -> post.getComments().size())
+                .sum();
+
+        assertThat(commentCount).isEqualTo(8);
     }
 }

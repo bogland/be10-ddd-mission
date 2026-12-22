@@ -1,6 +1,7 @@
 package com.back.initData;
 
 import com.back.entity.Member;
+import com.back.entity.Post;
 import com.back.service.MemberService;
 import com.back.service.PostService;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +30,7 @@ public class DataInit {
         return _ -> {
             self.makeBaseMembers();
             self.makeBasePosts();
+            self.makeBasePostComments();
         };
     }
 
@@ -64,5 +66,33 @@ public class DataInit {
         postService.write(user3, "제목6", "내용6");
 
         log.debug("기본 글 {}개 생성", postService.count());
+    }
+
+    @Transactional
+    public void makeBasePostComments() {
+        Post post1 = postService.findById(1).orElseThrow();
+        Post post2 = postService.findById(2).orElseThrow();
+        Post post3 = postService.findById(3).orElseThrow();
+        Post post4 = postService.findById(4).orElseThrow();
+
+        // 이미 댓글이 있으면 건너뛴다.
+        if (post1.hasComments()) return;
+
+        Member user1 = memberService.findByUsername("user1").orElseThrow();
+        Member user2 = memberService.findByUsername("user2").orElseThrow();
+        Member user3 = memberService.findByUsername("user3").orElseThrow();
+
+        // 댓글을 따로 save 하지 않는다. 트랜잭션이 끝날 때 글의 변경과 함께 저장된다.
+        post1.addComment(user1, "댓글1");
+        post1.addComment(user2, "댓글2");
+        post1.addComment(user3, "댓글3");
+
+        post2.addComment(user2, "댓글4");
+        post2.addComment(user2, "댓글5");
+
+        post3.addComment(user3, "댓글6");
+        post3.addComment(user1, "댓글7");
+
+        post4.addComment(user1, "댓글8");
     }
 }
