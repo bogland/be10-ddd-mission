@@ -8,7 +8,7 @@ import com.back.global.initData.DataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.boundedContext.member.app.MemberFacade;
-import com.back.boundedContext.post.app.PostService;
+import com.back.boundedContext.post.app.PostFacade;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +31,7 @@ class BackApplicationTests {
     @Autowired
     private MemberRepository memberRepository;
     @Autowired
-    private PostService postService;
+    private PostFacade postFacade;
     @Autowired
     private PostRepository postRepository;
     @Autowired
@@ -93,7 +93,7 @@ class BackApplicationTests {
     void t5() {
         dataInit.makeBasePosts();
 
-        assertThat(postService.count()).isEqualTo(6);
+        assertThat(postFacade.count()).isEqualTo(6);
     }
 
     @Test

@@ -3,7 +3,7 @@ package com.back.global.initData;
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.member.app.MemberFacade;
-import com.back.boundedContext.post.app.PostService;
+import com.back.boundedContext.post.app.PostFacade;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
@@ -17,12 +17,12 @@ public class DataInit {
     // 같은 클래스 안에서 직접 호출하면 @Transactional 이 적용되지 않으므로, 프록시(self)를 거쳐 호출한다.
     private final DataInit self;
     private final MemberFacade memberFacade;
-    private final PostService postService;
+    private final PostFacade postFacade;
 
-    public DataInit(@Lazy DataInit self, MemberFacade memberFacade, PostService postService) {
+    public DataInit(@Lazy DataInit self, MemberFacade memberFacade, PostFacade postFacade) {
         this.self = self;
         this.memberFacade = memberFacade;
-        this.postService = postService;
+        this.postFacade = postFacade;
     }
 
     @Bean
@@ -52,28 +52,28 @@ public class DataInit {
     @Transactional
     public void makeBasePosts() {
         // 이미 글이 있으면 건너뛴다.
-        if (postService.count() > 0) return;
+        if (postFacade.count() > 0) return;
 
         Member user1 = memberFacade.findByUsername("user1").orElseThrow();
         Member user2 = memberFacade.findByUsername("user2").orElseThrow();
         Member user3 = memberFacade.findByUsername("user3").orElseThrow();
 
-        postService.write(user1, "제목1", "내용1");
-        postService.write(user1, "제목2", "내용2");
-        postService.write(user1, "제목3", "내용3");
-        postService.write(user2, "제목4", "내용4");
-        postService.write(user2, "제목5", "내용5");
-        postService.write(user3, "제목6", "내용6");
+        postFacade.write(user1, "제목1", "내용1");
+        postFacade.write(user1, "제목2", "내용2");
+        postFacade.write(user1, "제목3", "내용3");
+        postFacade.write(user2, "제목4", "내용4");
+        postFacade.write(user2, "제목5", "내용5");
+        postFacade.write(user3, "제목6", "내용6");
 
-        log.debug("기본 글 {}개 생성", postService.count());
+        log.debug("기본 글 {}개 생성", postFacade.count());
     }
 
     @Transactional
     public void makeBasePostComments() {
-        Post post1 = postService.findById(1).orElseThrow();
-        Post post2 = postService.findById(2).orElseThrow();
-        Post post3 = postService.findById(3).orElseThrow();
-        Post post4 = postService.findById(4).orElseThrow();
+        Post post1 = postFacade.findById(1).orElseThrow();
+        Post post2 = postFacade.findById(2).orElseThrow();
+        Post post3 = postFacade.findById(3).orElseThrow();
+        Post post4 = postFacade.findById(4).orElseThrow();
 
         // 이미 댓글이 있으면 건너뛴다.
         if (post1.hasComments()) return;
