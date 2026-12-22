@@ -25,6 +25,11 @@ public class PostService {
 
     @Transactional
     public Post write(Member author, String title, String content) {
-        return postRepository.save(new Post(author, title, content));
+        Post post = new Post(author, title, content);
+
+        // 글 모듈이 회원의 상태를 직접 바꾼다. (6강에서 제거할 결합)
+        author.increaseActivityScore(3);
+
+        return postRepository.save(post);
     }
 }

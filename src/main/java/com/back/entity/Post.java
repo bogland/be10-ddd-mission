@@ -41,6 +41,9 @@ public class Post extends BaseIdAndTime {
 
         comments.add(postComment);
 
+        // 글 모듈이 회원의 상태를 직접 바꾼다. (6강에서 제거할 결합)
+        author.increaseActivityScore(1);
+
         return postComment;
     }
 

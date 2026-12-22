@@ -141,4 +141,20 @@ class BackApplicationTests {
 
         assertThat(commentCount).isEqualTo(8);
     }
+
+    @Test
+    @DisplayName("활동점수는 글 수 x 3 + 댓글 수 이다")
+    void t8() {
+        Map<String, Integer> scoreByUsername = memberRepository.findAll().stream()
+                .collect(Collectors.toMap(Member::getUsername, Member::getActivityScore));
+
+        assertThat(scoreByUsername).containsOnly(
+                Map.entry("system", 0),
+                Map.entry("holding", 0),
+                Map.entry("admin", 0),
+                Map.entry("user1", 12),
+                Map.entry("user2", 9),
+                Map.entry("user3", 5)
+        );
+    }
 }
