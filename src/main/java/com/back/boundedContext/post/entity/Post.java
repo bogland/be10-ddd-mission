@@ -2,6 +2,8 @@ package com.back.boundedContext.post.entity;
 
 import com.back.boundedContext.member.entity.Member;
 import com.back.global.jpa.entity.BaseIdAndTime;
+import com.back.shared.post.dto.PostCommentDto;
+import com.back.shared.post.event.PostCommentCreatedEvent;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.ManyToOne;
@@ -42,8 +44,8 @@ public class Post extends BaseIdAndTime {
 
         comments.add(postComment);
 
-        // 글 모듈이 회원의 상태를 직접 바꾼다. (6강에서 제거할 결합)
-        author.increaseActivityScore(1);
+        // 댓글이 작성되었다는 사실만 알린다. 점수를 올릴지는 회원 모듈이 정한다.
+        publishEvent(new PostCommentCreatedEvent(new PostCommentDto(postComment)));
 
         return postComment;
     }

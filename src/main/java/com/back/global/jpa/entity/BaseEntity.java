@@ -1,5 +1,6 @@
 package com.back.global.jpa.entity;
 
+import com.back.global.global.GlobalConfig;
 import jakarta.persistence.MappedSuperclass;
 
 import java.time.LocalDateTime;
@@ -16,5 +17,10 @@ public abstract class BaseEntity {
 
     public String getModelTypeCode() {
         return this.getClass().getSimpleName();
+    }
+
+    // 엔티티 안에서 이벤트를 발행할 때 쓴다.
+    protected void publishEvent(Object event) {
+        GlobalConfig.getEventPublisher().publish(event);
     }
 }
