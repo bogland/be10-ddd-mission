@@ -7,7 +7,7 @@ import com.back.global.exception.DomainException;
 import com.back.global.initData.DataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
-import com.back.boundedContext.member.app.MemberService;
+import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,7 +27,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 class BackApplicationTests {
     @Autowired
-    private MemberService memberService;
+    private MemberFacade memberFacade;
     @Autowired
     private MemberRepository memberRepository;
     @Autowired
@@ -56,18 +56,18 @@ class BackApplicationTests {
     void t2() {
         dataInit.makeBaseMembers();
 
-        assertThat(memberService.count()).isEqualTo(6);
+        assertThat(memberFacade.count()).isEqualTo(6);
     }
 
     @Test
     @DisplayName("이미 존재하는 username 으로 가입하면 409-1 예외가 발생한다")
     void t3() {
-        assertThatThrownBy(() -> memberService.join("user1", "1234", "중복"))
+        assertThatThrownBy(() -> memberFacade.join("user1", "1234", "중복"))
                 .isInstanceOf(DomainException.class)
                 .extracting("resultCode")
                 .isEqualTo("409-1");
 
-        assertThat(memberService.count()).isEqualTo(6);
+        assertThat(memberFacade.count()).isEqualTo(6);
     }
 
     @Test

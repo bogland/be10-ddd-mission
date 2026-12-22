@@ -1,7 +1,6 @@
 package com.back.boundedContext.member.app;
 
 import com.back.boundedContext.member.domain.Member;
-import com.back.global.exception.DomainException;
 import com.back.boundedContext.member.out.MemberRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -9,30 +8,31 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
+// 회원 모듈의 입구. in 영역(리스너, 컨트롤러)과 바깥은 이 클래스만 호출한다.
+// 트랜잭션은 여기서 걸고, 기능 구현은 UseCase 에 맡긴다.
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
-public class MemberService {
+public class MemberFacade {
     private final MemberRepository memberRepository;
+    private final MemberJoinUseCase memberJoinUseCase;
 
+    @Transactional(readOnly = true)
     public long count() {
         return memberRepository.count();
     }
 
+    @Transactional(readOnly = true)
     public Optional<Member> findById(int id) {
         return memberRepository.findById(id);
     }
 
+    @Transactional(readOnly = true)
     public Optional<Member> findByUsername(String username) {
         return memberRepository.findByUsername(username);
     }
 
     @Transactional
     public Member join(String username, String password, String nickname) {
-        findByUsername(username).ifPresent(_ -> {
-            throw new DomainException("409-1", "이미 존재하는 username 입니다.");
-        });
-
-        return memberRepository.save(new Member(username, password, nickname));
+        return memberJoinUseCase.join(username, password, nickname);
     }
 }

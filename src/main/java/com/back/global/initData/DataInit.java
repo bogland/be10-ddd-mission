@@ -2,7 +2,7 @@ package com.back.global.initData;
 
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
-import com.back.boundedContext.member.app.MemberService;
+import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
@@ -16,12 +16,12 @@ import org.springframework.transaction.annotation.Transactional;
 public class DataInit {
     // 같은 클래스 안에서 직접 호출하면 @Transactional 이 적용되지 않으므로, 프록시(self)를 거쳐 호출한다.
     private final DataInit self;
-    private final MemberService memberService;
+    private final MemberFacade memberFacade;
     private final PostService postService;
 
-    public DataInit(@Lazy DataInit self, MemberService memberService, PostService postService) {
+    public DataInit(@Lazy DataInit self, MemberFacade memberFacade, PostService postService) {
         this.self = self;
-        this.memberService = memberService;
+        this.memberFacade = memberFacade;
         this.postService = postService;
     }
 
@@ -37,16 +37,16 @@ public class DataInit {
     @Transactional
     public void makeBaseMembers() {
         // 이미 회원이 있으면 건너뛴다.
-        if (memberService.count() > 0) return;
+        if (memberFacade.count() > 0) return;
 
-        memberService.join("system", "1234", "시스템");
-        memberService.join("holding", "1234", "홀딩");
-        memberService.join("admin", "1234", "관리자");
-        memberService.join("user1", "1234", "사용자1");
-        memberService.join("user2", "1234", "사용자2");
-        memberService.join("user3", "1234", "사용자3");
+        memberFacade.join("system", "1234", "시스템");
+        memberFacade.join("holding", "1234", "홀딩");
+        memberFacade.join("admin", "1234", "관리자");
+        memberFacade.join("user1", "1234", "사용자1");
+        memberFacade.join("user2", "1234", "사용자2");
+        memberFacade.join("user3", "1234", "사용자3");
 
-        log.debug("기본 회원 {}명 생성", memberService.count());
+        log.debug("기본 회원 {}명 생성", memberFacade.count());
     }
 
     @Transactional
@@ -54,9 +54,9 @@ public class DataInit {
         // 이미 글이 있으면 건너뛴다.
         if (postService.count() > 0) return;
 
-        Member user1 = memberService.findByUsername("user1").orElseThrow();
-        Member user2 = memberService.findByUsername("user2").orElseThrow();
-        Member user3 = memberService.findByUsername("user3").orElseThrow();
+        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
+        Member user2 = memberFacade.findByUsername("user2").orElseThrow();
+        Member user3 = memberFacade.findByUsername("user3").orElseThrow();
 
         postService.write(user1, "제목1", "내용1");
         postService.write(user1, "제목2", "내용2");
@@ -78,9 +78,9 @@ public class DataInit {
         // 이미 댓글이 있으면 건너뛴다.
         if (post1.hasComments()) return;
 
-        Member user1 = memberService.findByUsername("user1").orElseThrow();
-        Member user2 = memberService.findByUsername("user2").orElseThrow();
-        Member user3 = memberService.findByUsername("user3").orElseThrow();
+        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
+        Member user2 = memberFacade.findByUsername("user2").orElseThrow();
+        Member user3 = memberFacade.findByUsername("user3").orElseThrow();
 
         // 댓글을 따로 save 하지 않는다. 트랜잭션이 끝날 때 글의 변경과 함께 저장된다.
         post1.addComment(user1, "댓글1");
