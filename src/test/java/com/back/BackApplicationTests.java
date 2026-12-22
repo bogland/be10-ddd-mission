@@ -1,14 +1,14 @@
 package com.back;
 
-import com.back.entity.Member;
-import com.back.entity.Post;
-import com.back.entity.PostComment;
-import com.back.exception.DomainException;
-import com.back.initData.DataInit;
-import com.back.repository.MemberRepository;
-import com.back.repository.PostRepository;
-import com.back.service.MemberService;
-import com.back.service.PostService;
+import com.back.boundedContext.member.entity.Member;
+import com.back.boundedContext.post.entity.Post;
+import com.back.boundedContext.post.entity.PostComment;
+import com.back.global.exception.DomainException;
+import com.back.global.initData.DataInit;
+import com.back.boundedContext.member.repository.MemberRepository;
+import com.back.boundedContext.post.repository.PostRepository;
+import com.back.boundedContext.member.service.MemberService;
+import com.back.boundedContext.post.service.PostService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
