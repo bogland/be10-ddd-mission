@@ -5,6 +5,7 @@ import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostComment;
 import com.back.global.exception.DomainException;
 import com.back.global.initData.DataInit;
+import com.back.global.rsData.RsData;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.boundedContext.member.app.MemberFacade;
@@ -156,5 +157,20 @@ class BackApplicationTests {
                 Map.entry("user2", 9),
                 Map.entry("user3", 5)
         );
+    }
+
+    @Test
+    @DisplayName("글 작성 결과에서 결과코드, 메시지, 글을 함께 받는다")
+    @Transactional
+    void t9() {
+        Member author = memberFacade.findByUsername("user1").orElseThrow();
+
+        RsData<Post> rsData = postFacade.write(author, "새 제목", "새 내용");
+
+        Post post = rsData.getData();
+
+        assertThat(rsData.getResultCode()).isEqualTo("201-1");
+        assertThat(rsData.getMsg()).isEqualTo("%d번 글이 생성되었습니다.".formatted(post.getId()));
+        assertThat(post.getTitle()).isEqualTo("새 제목");
     }
 }
