@@ -241,4 +241,13 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST_COMMENT", Integer.class)).isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_MEMBER", Integer.class)).isZero();
     }
+
+    @Test
+    @DisplayName("POST_MEMBER 의 id 는 자동 생성이 아니고, 원본 MEMBER_MEMBER 의 id 는 자동 생성이다")
+    void t13() {
+        String sql = "SELECT IS_IDENTITY FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? AND COLUMN_NAME = 'ID'";
+
+        assertThat(jdbcTemplate.queryForObject(sql, String.class, "POST_MEMBER")).isEqualTo("NO");
+        assertThat(jdbcTemplate.queryForObject(sql, String.class, "MEMBER_MEMBER")).isEqualTo("YES");
+    }
 }
