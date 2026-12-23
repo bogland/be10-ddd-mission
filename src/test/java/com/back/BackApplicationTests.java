@@ -250,4 +250,18 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject(sql, String.class, "POST_MEMBER")).isEqualTo("NO");
         assertThat(jdbcTemplate.queryForObject(sql, String.class, "MEMBER_MEMBER")).isEqualTo("YES");
     }
+
+    @Test
+    @DisplayName("MEMBER_MEMBER 와 POST_MEMBER 는 같은 컬럼을 가진다")
+    void t14() {
+        String sql = "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? ORDER BY COLUMN_NAME";
+
+        List<String> memberColumns = jdbcTemplate.queryForList(sql, String.class, "MEMBER_MEMBER");
+        List<String> postMemberColumns = jdbcTemplate.queryForList(sql, String.class, "POST_MEMBER");
+
+        assertThat(memberColumns).containsExactly(
+                "ACTIVITY_SCORE", "CREATE_DATE", "ID", "MODIFY_DATE", "NICKNAME", "PASSWORD", "USERNAME"
+        );
+        assertThat(postMemberColumns).isEqualTo(memberColumns);
+    }
 }
