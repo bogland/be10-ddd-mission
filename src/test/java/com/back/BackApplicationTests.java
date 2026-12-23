@@ -170,7 +170,8 @@ class BackApplicationTests {
         Post post = rsData.getData();
 
         assertThat(rsData.getResultCode()).isEqualTo("201-1");
-        assertThat(rsData.getMsg()).isEqualTo("%d번 글이 생성되었습니다.".formatted(post.getId()));
+        assertThat(rsData.getMsg())
+                .isEqualTo("%d번 글이 생성되었습니다. 보안 팁 : 비밀번호의 유효기간은 90일 입니다.".formatted(post.getId()));
         assertThat(post.getTitle()).isEqualTo("새 제목");
     }
 

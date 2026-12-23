@@ -2,6 +2,7 @@ package com.back.global.initData;
 
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
+import com.back.global.rsData.RsData;
 import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostFacade;
 import lombok.extern.slf4j.Slf4j;
@@ -58,14 +59,23 @@ public class DataInit {
         Member user2 = memberFacade.findByUsername("user2").orElseThrow();
         Member user3 = memberFacade.findByUsername("user3").orElseThrow();
 
-        Post post1 = postFacade.write(user1, "제목1", "내용1").getData();
-        Post post2 = postFacade.write(user1, "제목2", "내용2").getData();
-        Post post3 = postFacade.write(user1, "제목3", "내용3").getData();
-        Post post4 = postFacade.write(user2, "제목4", "내용4").getData();
-        Post post5 = postFacade.write(user2, "제목5", "내용5").getData();
-        Post post6 = postFacade.write(user3, "제목6", "내용6").getData();
+        Post post1 = writePost(user1, "제목1", "내용1");
+        Post post2 = writePost(user1, "제목2", "내용2");
+        Post post3 = writePost(user1, "제목3", "내용3");
+        Post post4 = writePost(user2, "제목4", "내용4");
+        Post post5 = writePost(user2, "제목5", "내용5");
+        Post post6 = writePost(user3, "제목6", "내용6");
 
         log.debug("기본 글 {}개 생성", postFacade.count());
+    }
+
+    // 글을 쓰고 결과 메시지를 로그로 남긴 뒤 글을 돌려준다.
+    private Post writePost(Member author, String title, String content) {
+        RsData<Post> rsData = postFacade.write(author, title, content);
+
+        log.debug(rsData.getMsg());
+
+        return rsData.getData();
     }
 
     @Transactional
