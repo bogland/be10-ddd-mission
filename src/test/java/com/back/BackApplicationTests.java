@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +65,8 @@ class BackApplicationTests {
     private PostRepository postRepository;
     @Autowired
     private DataInit dataInit;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Test
     @DisplayName("기본 회원 6명이 순서대로 생성된다")
@@ -221,5 +224,21 @@ class BackApplicationTests {
         mockMvc.perform(get("/api/v1/member/members/randomSecureTip"))
                 .andExpect(status().isOk())
                 .andExpect(content().string("비밀번호의 유효기간은 90일 입니다."));
+    }
+
+    @Test
+    @DisplayName("테이블 이름에 모듈 접두어가 붙고, POST_MEMBER 는 비어 있다")
+    void t12() {
+        List<String> tableNames = jdbcTemplate.queryForList(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' ORDER BY TABLE_NAME",
+                String.class
+        );
+
+        assertThat(tableNames).containsExactly("MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST_COMMENT", Integer.class)).isEqualTo(8);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_MEMBER", Integer.class)).isZero();
     }
 }
