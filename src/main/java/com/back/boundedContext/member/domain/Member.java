@@ -1,6 +1,8 @@
 package com.back.boundedContext.member.domain;
 
 import com.back.shared.member.domain.SourceMember;
+import com.back.shared.member.dto.MemberDto;
+import com.back.shared.member.event.MemberModifiedEvent;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Getter;
@@ -16,7 +18,13 @@ public class Member extends SourceMember {
     }
 
     public int increaseActivityScore(int amount) {
+        // 바뀐 것이 없으면 이벤트도 발행하지 않는다.
+        if (amount == 0) return getActivityScore();
+
         setActivityScore(getActivityScore() + amount);
+
+        // 점수를 바꾼 뒤에 DTO 를 만들어야 바뀐 값이 복제본으로 전달된다.
+        publishEvent(new MemberModifiedEvent(new MemberDto(this)));
 
         return getActivityScore();
     }

@@ -6,6 +6,7 @@ import com.back.boundedContext.post.domain.PostComment;
 import com.back.global.exception.DomainException;
 import com.back.global.initData.DataInit;
 import com.back.global.rsData.RsData;
+import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
@@ -21,6 +22,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
+@RecordApplicationEvents
 class BackApplicationTests {
     // 테스트는 실제 서버(8080)를 띄우지 않으므로, HTTP 호출 대신 회원 모듈의 Facade 를 바로 부르는 대역을 쓴다.
     @TestConfiguration
@@ -67,6 +71,8 @@ class BackApplicationTests {
     private DataInit dataInit;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private ApplicationEvents applicationEvents;
 
     @Test
     @DisplayName("기본 회원 6명이 순서대로 생성된다")
@@ -289,10 +295,31 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("가입 이벤트만 동기화하므로 POST_MEMBER 의 활동점수는 전부 0 이다")
+    @DisplayName("활동점수가 바뀌면 POST_MEMBER 의 활동점수도 원본과 같아지고, 행 수는 6 을 유지한다")
     void t17() {
-        List<Integer> scores = jdbcTemplate.queryForList("SELECT DISTINCT ACTIVITY_SCORE FROM POST_MEMBER", Integer.class);
+        String sql = "SELECT ID, ACTIVITY_SCORE FROM %s ORDER BY ID";
 
-        assertThat(scores).containsExactly(0);
+        List<Map<String, Object>> memberScores = jdbcTemplate.queryForList(sql.formatted("MEMBER_MEMBER"));
+        List<Map<String, Object>> postMemberScores = jdbcTemplate.queryForList(sql.formatted("POST_MEMBER"));
+
+        assertThat(postMemberScores).hasSize(6);
+        assertThat(postMemberScores).isEqualTo(memberScores);
+        assertThat(postMemberScores).extracting(row -> row.get("ACTIVITY_SCORE")).containsExactly(0, 0, 0, 12, 9, 5);
+    }
+
+    @Test
+    @DisplayName("활동점수 변경량이 0 이면 수정 이벤트를 발행하지 않는다")
+    void t18() {
+        Member member = new Member("eventUser", "1234", "이벤트 회원");
+
+        member.increaseActivityScore(0);
+
+        assertThat(applicationEvents.stream(MemberModifiedEvent.class)).isEmpty();
+
+        member.increaseActivityScore(1);
+
+        assertThat(applicationEvents.stream(MemberModifiedEvent.class))
+                .singleElement()
+                .satisfies(event -> assertThat(event.getMember().getActivityScore()).isEqualTo(1));
     }
 }
