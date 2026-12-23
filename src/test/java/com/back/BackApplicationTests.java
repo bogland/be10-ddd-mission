@@ -6,6 +6,7 @@ import com.back.boundedContext.post.domain.PostComment;
 import com.back.global.exception.DomainException;
 import com.back.global.initData.DataInit;
 import com.back.global.rsData.RsData;
+import com.back.shared.member.out.MemberApiClient;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.boundedContext.member.app.MemberFacade;
@@ -14,7 +15,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -23,10 +29,31 @@ import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@AutoConfigureMockMvc
 class BackApplicationTests {
+    // 테스트는 실제 서버(8080)를 띄우지 않으므로, HTTP 호출 대신 회원 모듈의 Facade 를 바로 부르는 대역을 쓴다.
+    @TestConfiguration
+    static class TestConfig {
+        @Bean
+        @Primary
+        MemberApiClient testMemberApiClient(MemberFacade memberFacade) {
+            return new MemberApiClient() {
+                @Override
+                public String getRandomSecureTip() {
+                    return memberFacade.getRandomSecureTip();
+                }
+            };
+        }
+    }
+
+    @Autowired
+    private MockMvc mockMvc;
     @Autowired
     private MemberFacade memberFacade;
     @Autowired
@@ -186,5 +213,13 @@ class BackApplicationTests {
         assertThat(rsData.getResultCode()).isEqualTo("201-1");
         assertThat(rsData.getMsg()).isEqualTo("%d번 회원이 생성되었습니다.".formatted(member.getId()));
         assertThat(member.getUsername()).isEqualTo("newUser");
+    }
+
+    @Test
+    @DisplayName("보안 팁 조회 API 는 팁 문구를 돌려준다")
+    void t11() throws Exception {
+        mockMvc.perform(get("/api/v1/member/members/randomSecureTip"))
+                .andExpect(status().isOk())
+                .andExpect(content().string("비밀번호의 유효기간은 90일 입니다."));
     }
 }
