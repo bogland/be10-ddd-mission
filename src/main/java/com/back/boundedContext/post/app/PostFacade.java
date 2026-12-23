@@ -2,8 +2,11 @@ package com.back.boundedContext.post.app;
 
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
+import com.back.boundedContext.post.domain.PostMember;
+import com.back.boundedContext.post.out.PostMemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.global.rsData.RsData;
+import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,6 +18,7 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PostFacade {
     private final PostRepository postRepository;
+    private final PostMemberRepository postMemberRepository;
     private final PostWriteUseCase postWriteUseCase;
 
     @Transactional(readOnly = true)
@@ -30,5 +34,21 @@ public class PostFacade {
     @Transactional
     public RsData<Post> write(Member author, String title, String content) {
         return postWriteUseCase.write(author, title, content);
+    }
+
+    // 원본 회원의 id, 날짜를 그대로 복제본에 넣는다. 글 모듈은 로그인을 다루지 않으므로 password 는 비워 둔다.
+    @Transactional
+    public PostMember syncMember(MemberDto member) {
+        PostMember postMember = new PostMember(
+                member.getUsername(),
+                "",
+                member.getNickname()
+        );
+
+        postMember.setId(member.getId());
+        postMember.setCreateDate(member.getCreateDate());
+        postMember.setModifyDate(member.getModifyDate());
+
+        return postMemberRepository.save(postMember);
     }
 }

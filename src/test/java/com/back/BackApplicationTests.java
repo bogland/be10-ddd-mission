@@ -227,7 +227,7 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("테이블 이름에 모듈 접두어가 붙고, POST_MEMBER 는 비어 있다")
+    @DisplayName("테이블 이름에 모듈 접두어가 붙는다")
     void t12() {
         List<String> tableNames = jdbcTemplate.queryForList(
                 "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' ORDER BY TABLE_NAME",
@@ -239,7 +239,7 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST_COMMENT", Integer.class)).isEqualTo(8);
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_MEMBER", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_MEMBER", Integer.class)).isEqualTo(6);
     }
 
     @Test
@@ -263,5 +263,36 @@ class BackApplicationTests {
                 "ACTIVITY_SCORE", "CREATE_DATE", "ID", "MODIFY_DATE", "NICKNAME", "PASSWORD", "USERNAME"
         );
         assertThat(postMemberColumns).isEqualTo(memberColumns);
+    }
+
+    @Test
+    @DisplayName("회원 가입 시 POST_MEMBER 에 같은 id, username, nickname, 생성일로 복제된다")
+    void t15() {
+        Integer sameCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM MEMBER_MEMBER M
+                INNER JOIN POST_MEMBER PM ON PM.ID = M.ID
+                WHERE PM.USERNAME = M.USERNAME
+                AND PM.NICKNAME = M.NICKNAME
+                AND PM.CREATE_DATE = M.CREATE_DATE
+                """, Integer.class);
+
+        assertThat(sameCount).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("POST_MEMBER 의 password 는 전부 빈 문자열이다")
+    void t16() {
+        List<String> passwords = jdbcTemplate.queryForList("SELECT DISTINCT PASSWORD FROM POST_MEMBER", String.class);
+
+        assertThat(passwords).containsExactly("");
+    }
+
+    @Test
+    @DisplayName("가입 이벤트만 동기화하므로 POST_MEMBER 의 활동점수는 전부 0 이다")
+    void t17() {
+        List<Integer> scores = jdbcTemplate.queryForList("SELECT DISTINCT ACTIVITY_SCORE FROM POST_MEMBER", Integer.class);
+
+        assertThat(scores).containsExactly(0);
     }
 }
