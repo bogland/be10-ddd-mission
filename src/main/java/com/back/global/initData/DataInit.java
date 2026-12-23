@@ -39,12 +39,12 @@ public class DataInit {
         // 이미 회원이 있으면 건너뛴다.
         if (memberFacade.count() > 0) return;
 
-        memberFacade.join("system", "1234", "시스템");
-        memberFacade.join("holding", "1234", "홀딩");
-        memberFacade.join("admin", "1234", "관리자");
-        memberFacade.join("user1", "1234", "사용자1");
-        memberFacade.join("user2", "1234", "사용자2");
-        memberFacade.join("user3", "1234", "사용자3");
+        Member system = memberFacade.join("system", "1234", "시스템").getData();
+        Member holding = memberFacade.join("holding", "1234", "홀딩").getData();
+        Member admin = memberFacade.join("admin", "1234", "관리자").getData();
+        Member user1 = memberFacade.join("user1", "1234", "사용자1").getData();
+        Member user2 = memberFacade.join("user2", "1234", "사용자2").getData();
+        Member user3 = memberFacade.join("user3", "1234", "사용자3").getData();
 
         log.debug("기본 회원 {}명 생성", memberFacade.count());
     }

@@ -173,4 +173,17 @@ class BackApplicationTests {
         assertThat(rsData.getMsg()).isEqualTo("%d번 글이 생성되었습니다.".formatted(post.getId()));
         assertThat(post.getTitle()).isEqualTo("새 제목");
     }
+
+    @Test
+    @DisplayName("회원 가입 결과에서 결과코드, 메시지, 회원을 함께 받는다")
+    @Transactional
+    void t10() {
+        RsData<Member> rsData = memberFacade.join("newUser", "1234", "새 회원");
+
+        Member member = rsData.getData();
+
+        assertThat(rsData.getResultCode()).isEqualTo("201-1");
+        assertThat(rsData.getMsg()).isEqualTo("%d번 회원이 생성되었습니다.".formatted(member.getId()));
+        assertThat(member.getUsername()).isEqualTo("newUser");
+    }
 }
