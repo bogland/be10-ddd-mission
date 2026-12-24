@@ -244,7 +244,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_MEMBER", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -343,5 +343,23 @@ class BackApplicationTests {
                 "POST_POST_COMMENT -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_POST"
         );
+    }
+
+    @Test
+    @DisplayName("CASH_MEMBER 에도 회원 6명이 같은 id, username, 생성일, 활동점수로 복제된다")
+    void t20() {
+        Integer sameCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM MEMBER_MEMBER M
+                INNER JOIN CASH_MEMBER CM ON CM.ID = M.ID
+                WHERE CM.USERNAME = M.USERNAME
+                AND CM.NICKNAME = M.NICKNAME
+                AND CM.CREATE_DATE = M.CREATE_DATE
+                AND CM.ACTIVITY_SCORE = M.ACTIVITY_SCORE
+                AND CM.PASSWORD = ''
+                """, Integer.class);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_MEMBER", Integer.class)).isEqualTo(6);
+        assertThat(sameCount).isEqualTo(6);
     }
 }
