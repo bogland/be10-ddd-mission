@@ -2,8 +2,6 @@ package com.back.boundedContext.cash.app;
 
 import com.back.boundedContext.cash.domain.CashMember;
 import com.back.boundedContext.cash.domain.Wallet;
-import com.back.boundedContext.cash.out.CashMemberRepository;
-import com.back.boundedContext.cash.out.WalletRepository;
 import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -11,43 +9,31 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
-// 캐시 모듈의 입구
+// 캐시 모듈의 입구. 트랜잭션만 걸고, 구현은 UseCase 와 Support 에 맡긴다. Repository 를 모른다.
 @Service
 @RequiredArgsConstructor
 public class CashFacade {
-    private final CashMemberRepository cashMemberRepository;
-    private final WalletRepository walletRepository;
+    private final CashSupport cashSupport;
+    private final CashSyncMemberUseCase cashSyncMemberUseCase;
+    private final CashCreateWalletUseCase cashCreateWalletUseCase;
 
-    // 원본 회원의 id, 날짜를 그대로 복제본에 넣는다. 캐시 모듈은 로그인을 다루지 않으므로 password 는 비워 둔다.
     @Transactional
     public CashMember syncMember(MemberDto member) {
-        CashMember cashMember = new CashMember(
-                member.getId(),
-                member.getCreateDate(),
-                member.getModifyDate(),
-                member.getUsername(),
-                "",
-                member.getNickname(),
-                member.getActivityScore()
-        );
-
-        return cashMemberRepository.save(cashMember);
+        return cashSyncMemberUseCase.syncMember(member);
     }
 
     @Transactional
     public Wallet createWallet(CashMember holder) {
-        Wallet wallet = new Wallet(holder);
-
-        return walletRepository.save(wallet);
+        return cashCreateWalletUseCase.createWallet(holder);
     }
 
     @Transactional(readOnly = true)
     public Optional<CashMember> findMemberByUsername(String username) {
-        return cashMemberRepository.findByUsername(username);
+        return cashSupport.findMemberByUsername(username);
     }
 
     @Transactional(readOnly = true)
     public Optional<Wallet> findWalletByHolder(CashMember holder) {
-        return walletRepository.findByHolder(holder);
+        return cashSupport.findWalletByHolder(holder);
     }
 }
