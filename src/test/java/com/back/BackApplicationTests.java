@@ -15,12 +15,15 @@ import com.back.shared.cash.event.CashMemberCreatedEvent;
 import com.back.shared.member.dto.MemberDto;
 import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
+import com.back.shared.post.dto.PostDto;
+import com.back.shared.post.out.PostApiClient;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostFacade;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -33,7 +36,10 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -42,6 +48,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -59,6 +66,35 @@ class BackApplicationTests {
                 @Override
                 public String getRandomSecureTip() {
                     return memberFacade.getRandomSecureTip();
+                }
+            };
+        }
+
+        // 글 API 도 실제 HTTP 대신 MockMvc 로 호출한다. MockMvc 는 호출하는 시점에 꺼내 쓴다. 응답 JSON 을 PostDto 로 되돌리는 과정은 그대로 거친다.
+        @Bean
+        @Primary
+        PostApiClient testPostApiClient(ObjectProvider<MockMvc> mockMvcProvider, JsonMapper jsonMapper) {
+            return new PostApiClient() {
+                @Override
+                public List<PostDto> getItems() {
+                    return jsonMapper.readValue(getBody("/api/v1/post/posts"), new TypeReference<>() {
+                    });
+                }
+
+                @Override
+                public PostDto getItem(int id) {
+                    return jsonMapper.readValue(getBody("/api/v1/post/posts/" + id), PostDto.class);
+                }
+
+                private String getBody(String url) {
+                    try {
+                        return mockMvcProvider.getObject().perform(get(url))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString(StandardCharsets.UTF_8);
+                    } catch (Exception e) {
+                        throw new RuntimeException(e);
+                    }
                 }
             };
         }
@@ -82,6 +118,8 @@ class BackApplicationTests {
     private CashDataInit cashDataInit;
     @Autowired
     private CashFacade cashFacade;
+    @Autowired
+    private PostApiClient postApiClient;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -478,5 +516,46 @@ class BackApplicationTests {
         assertThat(sameCount).isEqualTo(6);
         assertThat(jdbcTemplate.queryForList("SELECT ACTIVITY_SCORE FROM MARKET_MEMBER ORDER BY ID", Integer.class))
                 .containsExactly(0, 0, 0, 12, 9, 5);
+    }
+
+    @Test
+    @DisplayName("글 목록 API 는 글 6개를 id 내림차순으로 돌려준다")
+    void t29() throws Exception {
+        mockMvc.perform(get("/api/v1/post/posts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[0].id").value(6))
+                .andExpect(jsonPath("$[5].id").value(1))
+                .andExpect(jsonPath("$[5].authorName").value("사용자1"));
+    }
+
+    @Test
+    @DisplayName("글 단건 API 는 해당 글을 돌려준다")
+    void t30() throws Exception {
+        Post post = postFacade.findById(1).orElseThrow();
+
+        mockMvc.perform(get("/api/v1/post/posts/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.title").value(post.getTitle()))
+                .andExpect(jsonPath("$.content").value(post.getContent()));
+    }
+
+    @Test
+    @DisplayName("PostApiClient 는 API 응답 JSON 을 PostDto 로 되돌린다")
+    void t31() {
+        List<PostDto> posts = postApiClient.getItems();
+
+        assertThat(posts).extracting(PostDto::getId).containsExactly(6, 5, 4, 3, 2, 1);
+        assertThat(posts).allSatisfy(post -> {
+            assertThat(post.getCreateDate()).isNotNull();
+            assertThat(post.getTitle()).isNotBlank();
+            assertThat(post.getAuthorName()).isNotBlank();
+        });
+
+        PostDto post = postApiClient.getItem(1);
+
+        assertThat(post.getId()).isEqualTo(1);
+        assertThat(post.getAuthorId()).isEqualTo(posts.getLast().getAuthorId());
     }
 }
