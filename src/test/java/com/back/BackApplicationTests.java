@@ -244,7 +244,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_MEMBER", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_MEMBER", "CASH_WALLET", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -339,6 +339,7 @@ class BackApplicationTests {
                 """, String.class);
 
         assertThat(foreignKeys).containsExactly(
+                "CASH_WALLET -> CASH_MEMBER",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_POST"
@@ -361,5 +362,32 @@ class BackApplicationTests {
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(sameCount).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("회원마다 지갑이 1개씩 생기고, 지갑의 id 는 주인의 id 와 같으며 날짜는 자동으로 기록된다")
+    void t21() {
+        List<Map<String, Object>> wallets = jdbcTemplate.queryForList(
+                "SELECT ID, HOLDER_ID, CREATE_DATE, MODIFY_DATE FROM CASH_WALLET ORDER BY ID"
+        );
+
+        assertThat(wallets).hasSize(6);
+        assertThat(wallets).extracting(row -> row.get("ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(wallets).allSatisfy(row -> {
+            assertThat(row.get("HOLDER_ID")).isEqualTo(row.get("ID"));
+            assertThat(row.get("CREATE_DATE")).isNotNull();
+            assertThat(row.get("MODIFY_DATE")).isNotNull();
+        });
+    }
+
+    @Test
+    @DisplayName("CASH_WALLET 의 id 는 자동 생성이 아니다")
+    void t22() {
+        String isIdentity = jdbcTemplate.queryForObject(
+                "SELECT IS_IDENTITY FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'CASH_WALLET' AND COLUMN_NAME = 'ID'",
+                String.class
+        );
+
+        assertThat(isIdentity).isEqualTo("NO");
     }
 }

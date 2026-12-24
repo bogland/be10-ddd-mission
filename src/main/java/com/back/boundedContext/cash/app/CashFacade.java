@@ -1,7 +1,9 @@
 package com.back.boundedContext.cash.app;
 
 import com.back.boundedContext.cash.domain.CashMember;
+import com.back.boundedContext.cash.domain.Wallet;
 import com.back.boundedContext.cash.out.CashMemberRepository;
+import com.back.boundedContext.cash.out.WalletRepository;
 import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -12,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class CashFacade {
     private final CashMemberRepository cashMemberRepository;
+    private final WalletRepository walletRepository;
 
     // 원본 회원의 id, 날짜를 그대로 복제본에 넣는다. 캐시 모듈은 로그인을 다루지 않으므로 password 는 비워 둔다.
     @Transactional
@@ -27,5 +30,12 @@ public class CashFacade {
         );
 
         return cashMemberRepository.save(cashMember);
+    }
+
+    @Transactional
+    public Wallet createWallet(CashMember holder) {
+        Wallet wallet = new Wallet(holder);
+
+        return walletRepository.save(wallet);
     }
 }
