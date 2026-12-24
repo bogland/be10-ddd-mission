@@ -1,0 +1,20 @@
+package com.back.boundedContext.market.domain;
+
+import com.back.shared.member.domain.ReplicaMember;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Table;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+// 마켓 모듈이 가진 회원 복제본. 상품의 판매자, 주문의 구매자로 쓰인다.
+@Entity
+@Table(name = "MARKET_MEMBER")
+@Getter
+@NoArgsConstructor
+public class MarketMember extends ReplicaMember {
+    public MarketMember(int id, LocalDateTime createDate, LocalDateTime modifyDate, String username, String password, String nickname, int activityScore) {
+        super(id, createDate, modifyDate, username, password, nickname, activityScore);
+    }
+}

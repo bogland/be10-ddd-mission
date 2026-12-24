@@ -253,7 +253,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_MEMBER", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -458,5 +458,25 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_WALLET", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = ?", Long.class, user1.getId()))
                 .isEqualTo(300_000L);
+    }
+
+    @Test
+    @DisplayName("회원이 가입하거나 수정되면 MARKET_MEMBER 에도 같은 id 로 복제되고, 활동점수까지 원본과 같다")
+    void t28() {
+        Integer sameCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM MEMBER_MEMBER M
+                INNER JOIN MARKET_MEMBER MM ON MM.ID = M.ID
+                WHERE MM.USERNAME = M.USERNAME
+                AND MM.NICKNAME = M.NICKNAME
+                AND MM.CREATE_DATE = M.CREATE_DATE
+                AND MM.ACTIVITY_SCORE = M.ACTIVITY_SCORE
+                AND MM.PASSWORD = ''
+                """, Integer.class);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_MEMBER", Integer.class)).isEqualTo(6);
+        assertThat(sameCount).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForList("SELECT ACTIVITY_SCORE FROM MARKET_MEMBER ORDER BY ID", Integer.class))
+                .containsExactly(0, 0, 0, 12, 9, 5);
     }
 }
