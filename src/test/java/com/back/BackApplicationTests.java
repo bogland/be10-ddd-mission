@@ -17,6 +17,7 @@ import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
+import com.back.boundedContext.market.in.MarketDataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
 import com.back.boundedContext.member.app.MemberFacade;
@@ -120,6 +121,8 @@ class BackApplicationTests {
     private CashFacade cashFacade;
     @Autowired
     private PostApiClient postApiClient;
+    @Autowired
+    private MarketDataInit marketDataInit;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -291,7 +294,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_MEMBER", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_MEMBER", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -389,6 +392,7 @@ class BackApplicationTests {
                 "CASH_CASH_LOG -> CASH_MEMBER",
                 "CASH_CASH_LOG -> CASH_WALLET",
                 "CASH_WALLET -> CASH_MEMBER",
+                "MARKET_PRODUCT -> MARKET_MEMBER",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_POST"
@@ -557,5 +561,40 @@ class BackApplicationTests {
 
         assertThat(post.getId()).isEqualTo(1);
         assertThat(post.getAuthorId()).isEqualTo(posts.getLast().getAuthorId());
+    }
+
+    @Test
+    @DisplayName("글 6개로부터 상품 6개가 만들어지고, 판매가는 10,000 부터 5,000 씩 오른다")
+    void t32() {
+        List<Map<String, Object>> products = jdbcTemplate.queryForList("""
+                SELECT P.ID, MM.USERNAME, P.SOURCE_TYPE_CODE, P.SOURCE_ID, P.NAME, P.DESCRIPTION, P.PRICE, P.SALE_PRICE,
+                       PP.TITLE, PP.CONTENT
+                FROM MARKET_PRODUCT P
+                INNER JOIN MARKET_MEMBER MM ON MM.ID = P.SELLER_ID
+                INNER JOIN POST_POST PP ON PP.ID = P.SOURCE_ID
+                ORDER BY P.ID
+                """);
+
+        assertThat(products).hasSize(6);
+        assertThat(products).extracting(row -> row.get("ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(products).extracting(row -> row.get("SOURCE_ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(products).extracting(row -> row.get("USERNAME"))
+                .containsExactly("user1", "user1", "user1", "user2", "user2", "user3");
+        assertThat(products).extracting(row -> row.get("SALE_PRICE"))
+                .containsExactly(10_000L, 15_000L, 20_000L, 25_000L, 30_000L, 35_000L);
+        assertThat(products).allSatisfy(row -> {
+            assertThat(row.get("SOURCE_TYPE_CODE")).isEqualTo("Post");
+            assertThat(row.get("PRICE")).isEqualTo(row.get("SALE_PRICE"));
+            assertThat(row.get("NAME")).isEqualTo(row.get("TITLE"));
+            assertThat(row.get("DESCRIPTION")).isEqualTo(row.get("CONTENT"));
+        });
+    }
+
+    @Test
+    @DisplayName("상품 초기화를 다시 실행해도 상품이 늘지 않는다")
+    void t33() {
+        marketDataInit.makeBaseProducts();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_PRODUCT", Integer.class)).isEqualTo(6);
     }
 }
