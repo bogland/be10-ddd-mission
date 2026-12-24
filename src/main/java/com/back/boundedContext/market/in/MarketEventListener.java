@@ -1,6 +1,7 @@
 package com.back.boundedContext.market.in;
 
 import com.back.boundedContext.market.app.MarketFacade;
+import com.back.shared.market.event.MarketMemberCreatedEvent;
 import com.back.shared.member.event.MemberJoinedEvent;
 import com.back.shared.member.event.MemberModifiedEvent;
 import lombok.RequiredArgsConstructor;
@@ -11,7 +12,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import static org.springframework.transaction.annotation.Propagation.REQUIRES_NEW;
 import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT;
 
-// 회원 모듈의 이벤트를 받아 마켓 모듈의 회원 복제본을 맞춘다.
+// 이벤트를 받아 Facade 에 넘기기만 한다. 로직은 두지 않는다.
 @Component
 @RequiredArgsConstructor
 public class MarketEventListener {
@@ -27,5 +28,12 @@ public class MarketEventListener {
     @Transactional(propagation = REQUIRES_NEW)
     public void handle(MemberModifiedEvent event) {
         marketFacade.syncMember(event.getMember());
+    }
+
+    // 마켓 모듈 안에서 발행한 이벤트. 회원 복제본이 새로 생기면 장바구니를 만든다.
+    @TransactionalEventListener(phase = AFTER_COMMIT)
+    @Transactional(propagation = REQUIRES_NEW)
+    public void handle(MarketMemberCreatedEvent event) {
+        marketFacade.createCart(event.getMember());
     }
 }

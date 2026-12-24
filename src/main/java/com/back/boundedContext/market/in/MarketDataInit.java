@@ -1,7 +1,9 @@
 package com.back.boundedContext.market.in;
 
 import com.back.boundedContext.market.app.MarketFacade;
+import com.back.boundedContext.market.domain.Cart;
 import com.back.boundedContext.market.domain.MarketMember;
+import com.back.boundedContext.market.domain.Product;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +37,7 @@ public class MarketDataInit {
     public ApplicationRunner marketDataInitApplicationRunner() {
         return _ -> {
             self.makeBaseProducts();
+            self.makeBaseCartItems();
         };
     }
 
@@ -65,5 +68,39 @@ public class MarketDataInit {
         marketFacade.createProduct(user2, "Post", post4.getId(), post4.getTitle(), post4.getContent(), 25_000, 25_000);
         marketFacade.createProduct(user2, "Post", post5.getId(), post5.getTitle(), post5.getContent(), 30_000, 30_000);
         marketFacade.createProduct(user3, "Post", post6.getId(), post6.getTitle(), post6.getContent(), 35_000, 35_000);
+    }
+
+    // user1 4개, user2 3개, user3 2개를 장바구니에 담는다.
+    @Transactional
+    public void makeBaseCartItems() {
+        MarketMember user1 = marketFacade.findMemberByUsername("user1").orElseThrow();
+        MarketMember user2 = marketFacade.findMemberByUsername("user2").orElseThrow();
+        MarketMember user3 = marketFacade.findMemberByUsername("user3").orElseThrow();
+
+        // 장바구니는 회원 복제본이 만들어질 때 이벤트로 이미 생성되어 있다.
+        Cart cart1 = marketFacade.findCartByBuyer(user1).orElseThrow();
+        Cart cart2 = marketFacade.findCartByBuyer(user2).orElseThrow();
+        Cart cart3 = marketFacade.findCartByBuyer(user3).orElseThrow();
+
+        // 이미 담겨 있으면 건너뛴다.
+        if (cart1.hasItems()) return;
+
+        Product product1 = marketFacade.findProductById(1).orElseThrow();
+        Product product2 = marketFacade.findProductById(2).orElseThrow();
+        Product product3 = marketFacade.findProductById(3).orElseThrow();
+        Product product4 = marketFacade.findProductById(4).orElseThrow();
+
+        // 품목을 따로 save 하지 않는다. 트랜잭션이 끝날 때 장바구니의 변경과 함께 저장된다.
+        cart1.addItem(product1);
+        cart1.addItem(product2);
+        cart1.addItem(product3);
+        cart1.addItem(product4);
+
+        cart2.addItem(product1);
+        cart2.addItem(product2);
+        cart2.addItem(product3);
+
+        cart3.addItem(product1);
+        cart3.addItem(product2);
     }
 }

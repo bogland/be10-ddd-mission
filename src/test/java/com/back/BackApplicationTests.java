@@ -17,6 +17,8 @@ import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
+import com.back.shared.market.event.MarketMemberCreatedEvent;
+import com.back.boundedContext.market.app.MarketFacade;
 import com.back.boundedContext.market.in.MarketDataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
@@ -123,6 +125,8 @@ class BackApplicationTests {
     private PostApiClient postApiClient;
     @Autowired
     private MarketDataInit marketDataInit;
+    @Autowired
+    private MarketFacade marketFacade;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -294,7 +298,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_MEMBER", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -392,6 +396,9 @@ class BackApplicationTests {
                 "CASH_CASH_LOG -> CASH_MEMBER",
                 "CASH_CASH_LOG -> CASH_WALLET",
                 "CASH_WALLET -> CASH_MEMBER",
+                "MARKET_CART -> MARKET_MEMBER",
+                "MARKET_CART_ITEM -> MARKET_CART",
+                "MARKET_CART_ITEM -> MARKET_PRODUCT",
                 "MARKET_PRODUCT -> MARKET_MEMBER",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
@@ -596,5 +603,55 @@ class BackApplicationTests {
         marketDataInit.makeBaseProducts();
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_PRODUCT", Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("회원마다 장바구니가 1개씩 생기고, 장바구니의 id 는 주인의 id 와 같다")
+    void t34() {
+        List<Map<String, Object>> carts = jdbcTemplate.queryForList(
+                "SELECT ID, BUYER_ID, ITEMS_COUNT, CREATE_DATE FROM MARKET_CART ORDER BY ID"
+        );
+
+        assertThat(carts).extracting(row -> row.get("ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(carts).extracting(row -> row.get("ITEMS_COUNT")).containsExactly(0, 0, 0, 4, 3, 2);
+        assertThat(carts).allSatisfy(row -> {
+            assertThat(row.get("BUYER_ID")).isEqualTo(row.get("ID"));
+            assertThat(row.get("CREATE_DATE")).isNotNull();
+        });
+    }
+
+    @Test
+    @DisplayName("장바구니 품목은 user1 4개, user2 3개, user3 2개이다")
+    void t35() {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT CART_ID, COUNT(*) AS CNT FROM MARKET_CART_ITEM GROUP BY CART_ID ORDER BY CART_ID"
+        );
+
+        assertThat(rows).extracting(row -> row.get("CART_ID")).containsExactly(4, 5, 6);
+        assertThat(rows).extracting(row -> row.get("CNT")).containsExactly(4L, 3L, 2L);
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT PRODUCT_ID FROM MARKET_CART_ITEM WHERE CART_ID = 4 ORDER BY ID", Integer.class
+        )).containsExactly(1, 2, 3, 4);
+    }
+
+    @Test
+    @DisplayName("장바구니 초기화를 다시 실행해도 품목이 늘지 않는다")
+    void t36() {
+        marketDataInit.makeBaseCartItems();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART_ITEM", Integer.class)).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("이미 있는 회원을 다시 동기화하면 생성 이벤트가 나가지 않고, 장바구니와 품목이 그대로다")
+    void t37() {
+        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
+
+        marketFacade.syncMember(new MemberDto(user1));
+
+        assertThat(applicationEvents.stream(MarketMemberCreatedEvent.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT ITEMS_COUNT FROM MARKET_CART WHERE ID = ?", Integer.class, user1.getId()))
+                .isEqualTo(4);
     }
 }
