@@ -5,6 +5,8 @@ import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostComment;
 import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.exception.DomainException;
+import com.back.boundedContext.cash.domain.Wallet;
+import com.back.boundedContext.cash.in.CashDataInit;
 import com.back.boundedContext.member.in.MemberDataInit;
 import com.back.boundedContext.post.in.PostDataInit;
 import com.back.global.rsData.RsData;
@@ -73,6 +75,8 @@ class BackApplicationTests {
     private MemberDataInit memberDataInit;
     @Autowired
     private PostDataInit postDataInit;
+    @Autowired
+    private CashDataInit cashDataInit;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -244,7 +248,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_MEMBER", "CASH_WALLET", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -339,6 +343,8 @@ class BackApplicationTests {
                 """, String.class);
 
         assertThat(foreignKeys).containsExactly(
+                "CASH_CASH_LOG -> CASH_MEMBER",
+                "CASH_CASH_LOG -> CASH_WALLET",
                 "CASH_WALLET -> CASH_MEMBER",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
@@ -389,5 +395,50 @@ class BackApplicationTests {
         );
 
         assertThat(isIdentity).isEqualTo("NO");
+    }
+
+    @Test
+    @DisplayName("user1 지갑은 300,000원, user2 지갑은 150,000원, 나머지는 0원이다")
+    void t23() {
+        List<Long> balances = jdbcTemplate.queryForList("SELECT BALANCE FROM CASH_WALLET ORDER BY ID", Long.class);
+
+        assertThat(balances).containsExactly(0L, 0L, 0L, 300_000L, 150_000L, 0L);
+    }
+
+    @Test
+    @DisplayName("입금마다 CashLog 가 남고, 로그의 잔액은 150,000 -> 250,000 -> 300,000 으로 쌓인다")
+    void t24() {
+        List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
+                SELECT WALLET_ID, HOLDER_ID, EVENT_TYPE, REL_TYPE_CODE, REL_ID, AMOUNT, BALANCE
+                FROM CASH_CASH_LOG
+                ORDER BY ID
+                """);
+
+        assertThat(logs).hasSize(4);
+        assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(4, 4, 4, 5);
+        assertThat(logs).extracting(row -> row.get("AMOUNT")).containsExactly(150_000L, 100_000L, 50_000L, 150_000L);
+        assertThat(logs).extracting(row -> row.get("BALANCE")).containsExactly(150_000L, 250_000L, 300_000L, 150_000L);
+        assertThat(logs).allSatisfy(row -> {
+            assertThat(row.get("EVENT_TYPE")).isEqualTo("충전__무통장입금");
+            assertThat(row.get("REL_TYPE_CODE")).isEqualTo("CashMember");
+            assertThat(row.get("REL_ID")).isEqualTo(row.get("HOLDER_ID"));
+        });
+    }
+
+    @Test
+    @DisplayName("입금 초기화를 다시 실행해도 잔액과 로그가 늘어나지 않는다")
+    void t25() {
+        cashDataInit.makeBaseCredits();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(BALANCE) FROM CASH_WALLET", Long.class)).isEqualTo(450_000L);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG", Integer.class)).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("Wallet 에는 잔액을 직접 바꾸는 setter 가 없다")
+    void t26() {
+        assertThat(Wallet.class.getMethods())
+                .extracting(java.lang.reflect.Method::getName)
+                .doesNotContain("setBalance");
     }
 }
