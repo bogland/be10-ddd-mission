@@ -45,4 +45,10 @@ public class Cart extends BaseManualIdAndTime {
         items.add(cartItem);
         itemsCount++;
     }
+
+    // 목록과 개수를 함께 비운다. 개수를 그대로 두면 품목이 없는데도 hasItems() 가 true 가 된다.
+    public void clearItems() {
+        items.clear();
+        itemsCount = 0;
+    }
 }

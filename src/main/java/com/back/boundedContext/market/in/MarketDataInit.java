@@ -11,7 +11,6 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
-import org.springframework.core.annotation.Order;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -33,11 +32,13 @@ public class MarketDataInit {
 
     // 글 초기화(@Order(2)) 뒤에 실행된다. 상품으로 만들 글이 먼저 있어야 한다.
     @Bean
-    @Order(3)
+    // 주문 엔티티(Order)와 이름이 겹치므로 어노테이션은 전체 이름으로 쓴다.
+    @org.springframework.core.annotation.Order(3)
     public ApplicationRunner marketDataInitApplicationRunner() {
         return _ -> {
             self.makeBaseProducts();
             self.makeBaseCartItems();
+            self.makeBaseOrders();
         };
     }
 
@@ -102,5 +103,30 @@ public class MarketDataInit {
 
         cart3.addItem(product1);
         cart3.addItem(product2);
+    }
+
+    // 세 회원의 장바구니로 주문 3건을 만든다. 주문하면 장바구니는 비워진다.
+    @Transactional
+    public void makeBaseOrders() {
+        // 이미 주문이 있으면 건너뛴다.
+        if (marketFacade.ordersCount() > 0) return;
+
+        MarketMember user1 = marketFacade.findMemberByUsername("user1").orElseThrow();
+        MarketMember user2 = marketFacade.findMemberByUsername("user2").orElseThrow();
+        MarketMember user3 = marketFacade.findMemberByUsername("user3").orElseThrow();
+
+        Cart cart1 = marketFacade.findCartByBuyer(user1).orElseThrow();
+        Cart cart2 = marketFacade.findCartByBuyer(user2).orElseThrow();
+        Cart cart3 = marketFacade.findCartByBuyer(user3).orElseThrow();
+
+        marketFacade.createOrder(cart1);
+        marketFacade.createOrder(cart2);
+        marketFacade.createOrder(cart3);
+
+        // 주문과는 별개의 동작이다. 이후 실습에 쓰려고 user1 의 장바구니만 다시 채워 둔다.
+        cart1.addItem(marketFacade.findProductById(1).orElseThrow());
+        cart1.addItem(marketFacade.findProductById(2).orElseThrow());
+        cart1.addItem(marketFacade.findProductById(3).orElseThrow());
+        cart1.addItem(marketFacade.findProductById(4).orElseThrow());
     }
 }

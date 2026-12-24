@@ -298,7 +298,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -399,6 +399,9 @@ class BackApplicationTests {
                 "MARKET_CART -> MARKET_MEMBER",
                 "MARKET_CART_ITEM -> MARKET_CART",
                 "MARKET_CART_ITEM -> MARKET_PRODUCT",
+                "MARKET_ORDER -> MARKET_MEMBER",
+                "MARKET_ORDER_ITEM -> MARKET_ORDER",
+                "MARKET_ORDER_ITEM -> MARKET_PRODUCT",
                 "MARKET_PRODUCT -> MARKET_MEMBER",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
@@ -613,7 +616,7 @@ class BackApplicationTests {
         );
 
         assertThat(carts).extracting(row -> row.get("ID")).containsExactly(1, 2, 3, 4, 5, 6);
-        assertThat(carts).extracting(row -> row.get("ITEMS_COUNT")).containsExactly(0, 0, 0, 4, 3, 2);
+        assertThat(carts).extracting(row -> row.get("ITEMS_COUNT")).containsExactly(0, 0, 0, 4, 0, 0);
         assertThat(carts).allSatisfy(row -> {
             assertThat(row.get("BUYER_ID")).isEqualTo(row.get("ID"));
             assertThat(row.get("CREATE_DATE")).isNotNull();
@@ -621,14 +624,14 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("장바구니 품목은 user1 4개, user2 3개, user3 2개이다")
+    @DisplayName("주문 후 장바구니 품목은 다시 채운 user1 의 4개만 남는다")
     void t35() {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
                 "SELECT CART_ID, COUNT(*) AS CNT FROM MARKET_CART_ITEM GROUP BY CART_ID ORDER BY CART_ID"
         );
 
-        assertThat(rows).extracting(row -> row.get("CART_ID")).containsExactly(4, 5, 6);
-        assertThat(rows).extracting(row -> row.get("CNT")).containsExactly(4L, 3L, 2L);
+        assertThat(rows).extracting(row -> row.get("CART_ID")).containsExactly(4);
+        assertThat(rows).extracting(row -> row.get("CNT")).containsExactly(4L);
         assertThat(jdbcTemplate.queryForList(
                 "SELECT PRODUCT_ID FROM MARKET_CART_ITEM WHERE CART_ID = 4 ORDER BY ID", Integer.class
         )).containsExactly(1, 2, 3, 4);
@@ -639,7 +642,7 @@ class BackApplicationTests {
     void t36() {
         marketDataInit.makeBaseCartItems();
 
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART_ITEM", Integer.class)).isEqualTo(9);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART_ITEM", Integer.class)).isEqualTo(4);
     }
 
     @Test
@@ -653,5 +656,52 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT ITEMS_COUNT FROM MARKET_CART WHERE ID = ?", Integer.class, user1.getId()))
                 .isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("주문 3건의 금액은 70,000 / 45,000 / 25,000 이다")
+    void t38() {
+        List<Map<String, Object>> orders = jdbcTemplate.queryForList("""
+                SELECT O.ID, MM.USERNAME, O.PRICE, O.SALE_PRICE
+                FROM MARKET_ORDER O
+                INNER JOIN MARKET_MEMBER MM ON MM.ID = O.BUYER_ID
+                ORDER BY O.ID
+                """);
+
+        assertThat(orders).extracting(row -> row.get("ID")).containsExactly(1, 2, 3);
+        assertThat(orders).extracting(row -> row.get("USERNAME")).containsExactly("user1", "user2", "user3");
+        assertThat(orders).extracting(row -> row.get("SALE_PRICE")).containsExactly(70_000L, 45_000L, 25_000L);
+        assertThat(orders).extracting(row -> row.get("PRICE")).containsExactly(70_000L, 45_000L, 25_000L);
+    }
+
+    @Test
+    @DisplayName("주문 품목 9건에 주문 당시의 상품명, 가격, 정산 비율 90 이 복사되어 있다")
+    void t39() {
+        List<Map<String, Object>> items = jdbcTemplate.queryForList("""
+                SELECT OI.ORDER_ID, OI.PRODUCT_NAME, OI.PRICE, OI.SALE_PRICE, OI.PAYOUT_RATE,
+                       P.NAME, P.PRICE AS P_PRICE, P.SALE_PRICE AS P_SALE_PRICE
+                FROM MARKET_ORDER_ITEM OI
+                INNER JOIN MARKET_PRODUCT P ON P.ID = OI.PRODUCT_ID
+                ORDER BY OI.ID
+                """);
+
+        assertThat(items).hasSize(9);
+        assertThat(items).extracting(row -> row.get("ORDER_ID")).containsExactly(1, 1, 1, 1, 2, 2, 2, 3, 3);
+        assertThat(items).allSatisfy(row -> {
+            assertThat(row.get("PAYOUT_RATE")).isEqualTo(90.0);
+            assertThat(row.get("PRODUCT_NAME")).isEqualTo(row.get("NAME"));
+            assertThat(row.get("PRICE")).isEqualTo(row.get("P_PRICE"));
+            assertThat(row.get("SALE_PRICE")).isEqualTo(row.get("P_SALE_PRICE"));
+        });
+    }
+
+    @Test
+    @DisplayName("주문 초기화를 다시 실행해도 주문과 장바구니 품목이 늘지 않는다")
+    void t40() {
+        marketDataInit.makeBaseOrders();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_ORDER", Integer.class)).isEqualTo(3);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_ORDER_ITEM", Integer.class)).isEqualTo(9);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART_ITEM", Integer.class)).isEqualTo(4);
     }
 }
