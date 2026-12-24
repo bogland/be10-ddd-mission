@@ -2,6 +2,7 @@ package com.back.global.initData;
 
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
+import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.rsData.RsData;
 import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostFacade;
@@ -55,9 +56,9 @@ public class DataInit {
         // 이미 글이 있으면 건너뛴다.
         if (postFacade.count() > 0) return;
 
-        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
-        Member user2 = memberFacade.findByUsername("user2").orElseThrow();
-        Member user3 = memberFacade.findByUsername("user3").orElseThrow();
+        PostMember user1 = postFacade.findMemberByUsername("user1").orElseThrow();
+        PostMember user2 = postFacade.findMemberByUsername("user2").orElseThrow();
+        PostMember user3 = postFacade.findMemberByUsername("user3").orElseThrow();
 
         Post post1 = writePost(user1, "제목1", "내용1");
         Post post2 = writePost(user1, "제목2", "내용2");
@@ -70,7 +71,7 @@ public class DataInit {
     }
 
     // 글을 쓰고 결과 메시지를 로그로 남긴 뒤 글을 돌려준다.
-    private Post writePost(Member author, String title, String content) {
+    private Post writePost(PostMember author, String title, String content) {
         RsData<Post> rsData = postFacade.write(author, title, content);
 
         log.debug(rsData.getMsg());
@@ -88,9 +89,9 @@ public class DataInit {
         // 이미 댓글이 있으면 건너뛴다.
         if (post1.hasComments()) return;
 
-        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
-        Member user2 = memberFacade.findByUsername("user2").orElseThrow();
-        Member user3 = memberFacade.findByUsername("user3").orElseThrow();
+        PostMember user1 = postFacade.findMemberByUsername("user1").orElseThrow();
+        PostMember user2 = postFacade.findMemberByUsername("user2").orElseThrow();
+        PostMember user3 = postFacade.findMemberByUsername("user3").orElseThrow();
 
         // 댓글을 따로 save 하지 않는다. 트랜잭션이 끝날 때 글의 변경과 함께 저장된다.
         post1.addComment(user1, "댓글1");

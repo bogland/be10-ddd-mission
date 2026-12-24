@@ -3,6 +3,7 @@ package com.back;
 import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostComment;
+import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.exception.DomainException;
 import com.back.global.initData.DataInit;
 import com.back.global.rsData.RsData;
@@ -199,7 +200,7 @@ class BackApplicationTests {
     @DisplayName("글 작성 결과에서 결과코드, 메시지, 글을 함께 받는다")
     @Transactional
     void t9() {
-        Member author = memberFacade.findByUsername("user1").orElseThrow();
+        PostMember author = postFacade.findMemberByUsername("user1").orElseThrow();
 
         RsData<Post> rsData = postFacade.write(author, "새 제목", "새 내용");
 
@@ -321,5 +322,23 @@ class BackApplicationTests {
         assertThat(applicationEvents.stream(MemberModifiedEvent.class))
                 .singleElement()
                 .satisfies(event -> assertThat(event.getMember().getActivityScore()).isEqualTo(1));
+    }
+
+    @Test
+    @DisplayName("글과 댓글의 작성자 외래키는 POST_MEMBER 를 가리키고, MEMBER_MEMBER 를 가리키는 외래키는 없다")
+    void t19() {
+        List<String> foreignKeys = jdbcTemplate.queryForList("""
+                SELECT CONCAT(TC.TABLE_NAME, ' -> ', UTC.TABLE_NAME)
+                FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS RC
+                INNER JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS TC ON TC.CONSTRAINT_NAME = RC.CONSTRAINT_NAME
+                INNER JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS UTC ON UTC.CONSTRAINT_NAME = RC.UNIQUE_CONSTRAINT_NAME
+                ORDER BY 1
+                """, String.class);
+
+        assertThat(foreignKeys).containsExactly(
+                "POST_POST -> POST_MEMBER",
+                "POST_POST_COMMENT -> POST_MEMBER",
+                "POST_POST_COMMENT -> POST_POST"
+        );
     }
 }

@@ -1,6 +1,5 @@
 package com.back.boundedContext.post.domain;
 
-import com.back.boundedContext.member.domain.Member;
 import com.back.global.jpa.entity.BaseIdAndTime;
 import com.back.shared.post.dto.PostCommentDto;
 import com.back.shared.post.event.PostCommentCreatedEvent;
@@ -26,7 +25,7 @@ import static jakarta.persistence.FetchType.LAZY;
 public class Post extends BaseIdAndTime {
     // 글이 회원 엔티티를 직접 참조한다. (21강에서 끊는 결합)
     @ManyToOne(fetch = LAZY)
-    private Member author;
+    private PostMember author;
     private String title;
     @Column(columnDefinition = "LONGTEXT")
     private String content;
@@ -34,14 +33,14 @@ public class Post extends BaseIdAndTime {
     @OneToMany(mappedBy = "post", cascade = {PERSIST, REMOVE}, orphanRemoval = true)
     private List<PostComment> comments = new ArrayList<>();
 
-    public Post(Member author, String title, String content) {
+    public Post(PostMember author, String title, String content) {
         this.author = author;
         this.title = title;
         this.content = content;
     }
 
     // 댓글은 글 없이 존재할 수 없으므로, 글이 댓글 생성을 책임진다.
-    public PostComment addComment(Member author, String content) {
+    public PostComment addComment(PostMember author, String content) {
         PostComment postComment = new PostComment(this, author, content);
 
         comments.add(postComment);
