@@ -5,11 +5,14 @@ import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostComment;
 import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.exception.DomainException;
+import com.back.boundedContext.cash.app.CashFacade;
 import com.back.boundedContext.cash.domain.Wallet;
 import com.back.boundedContext.cash.in.CashDataInit;
 import com.back.boundedContext.member.in.MemberDataInit;
 import com.back.boundedContext.post.in.PostDataInit;
 import com.back.global.rsData.RsData;
+import com.back.shared.cash.event.CashMemberCreatedEvent;
+import com.back.shared.member.dto.MemberDto;
 import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.boundedContext.member.out.MemberRepository;
@@ -77,6 +80,8 @@ class BackApplicationTests {
     private PostDataInit postDataInit;
     @Autowired
     private CashDataInit cashDataInit;
+    @Autowired
+    private CashFacade cashFacade;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -440,5 +445,18 @@ class BackApplicationTests {
         assertThat(Wallet.class.getMethods())
                 .extracting(java.lang.reflect.Method::getName)
                 .doesNotContain("setBalance");
+    }
+
+    @Test
+    @DisplayName("이미 있는 회원을 다시 동기화하면 생성 이벤트가 나가지 않고, 지갑과 잔액이 그대로다")
+    void t27() {
+        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
+
+        cashFacade.syncMember(new MemberDto(user1));
+
+        assertThat(applicationEvents.stream(CashMemberCreatedEvent.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_WALLET", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = ?", Long.class, user1.getId()))
+                .isEqualTo(300_000L);
     }
 }

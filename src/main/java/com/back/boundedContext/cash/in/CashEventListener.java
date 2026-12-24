@@ -1,7 +1,7 @@
 package com.back.boundedContext.cash.in;
 
 import com.back.boundedContext.cash.app.CashFacade;
-import com.back.boundedContext.cash.domain.CashMember;
+import com.back.shared.cash.event.CashMemberCreatedEvent;
 import com.back.shared.member.event.MemberJoinedEvent;
 import com.back.shared.member.event.MemberModifiedEvent;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +12,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 import static org.springframework.transaction.annotation.Propagation.REQUIRES_NEW;
 import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT;
 
-// 캐시 모듈이 다른 모듈의 이벤트를 받는 곳
+// 캐시 모듈이 이벤트를 받는 곳. 받아서 Facade 에 넘기기만 한다.
 @Component
 @RequiredArgsConstructor
 public class CashEventListener {
@@ -21,15 +21,19 @@ public class CashEventListener {
     @TransactionalEventListener(phase = AFTER_COMMIT)
     @Transactional(propagation = REQUIRES_NEW)
     public void handle(MemberJoinedEvent event) {
-        // 회원 복제본을 만든 직후에 그 회원의 지갑도 만든다.
-        CashMember member = cashFacade.syncMember(event.getMember());
-
-        cashFacade.createWallet(member);
+        cashFacade.syncMember(event.getMember());
     }
 
     @TransactionalEventListener(phase = AFTER_COMMIT)
     @Transactional(propagation = REQUIRES_NEW)
     public void handle(MemberModifiedEvent event) {
         cashFacade.syncMember(event.getMember());
+    }
+
+    // 캐시 모듈이 스스로 발행한 이벤트를 받아, 새 회원의 지갑을 만든다.
+    @TransactionalEventListener(phase = AFTER_COMMIT)
+    @Transactional(propagation = REQUIRES_NEW)
+    public void handle(CashMemberCreatedEvent event) {
+        cashFacade.createWallet(event.getMember());
     }
 }
