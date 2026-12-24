@@ -5,7 +5,8 @@ import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostComment;
 import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.exception.DomainException;
-import com.back.global.initData.DataInit;
+import com.back.boundedContext.member.in.MemberDataInit;
+import com.back.boundedContext.post.in.PostDataInit;
 import com.back.global.rsData.RsData;
 import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
@@ -69,7 +70,9 @@ class BackApplicationTests {
     @Autowired
     private PostRepository postRepository;
     @Autowired
-    private DataInit dataInit;
+    private MemberDataInit memberDataInit;
+    @Autowired
+    private PostDataInit postDataInit;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -92,7 +95,7 @@ class BackApplicationTests {
     @Test
     @DisplayName("초기화를 다시 실행해도 회원이 늘지 않는다")
     void t2() {
-        dataInit.makeBaseMembers();
+        memberDataInit.makeBaseMembers();
 
         assertThat(memberFacade.count()).isEqualTo(6);
     }
@@ -129,7 +132,7 @@ class BackApplicationTests {
     @Test
     @DisplayName("초기화를 다시 실행해도 글이 늘지 않는다")
     void t5() {
-        dataInit.makeBasePosts();
+        postDataInit.makeBasePosts();
 
         assertThat(postFacade.count()).isEqualTo(6);
     }
@@ -171,7 +174,7 @@ class BackApplicationTests {
     @DisplayName("초기화를 다시 실행해도 댓글이 늘지 않는다")
     @Transactional
     void t7() {
-        dataInit.makeBasePostComments();
+        postDataInit.makeBasePostComments();
 
         long commentCount = postRepository.findAll().stream()
                 .mapToLong(post -> post.getComments().size())

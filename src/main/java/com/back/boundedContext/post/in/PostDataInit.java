@@ -1,54 +1,37 @@
-package com.back.global.initData;
+package com.back.boundedContext.post.in;
 
-import com.back.boundedContext.member.domain.Member;
 import com.back.boundedContext.post.domain.Post;
 import com.back.boundedContext.post.domain.PostMember;
 import com.back.global.rsData.RsData;
-import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostFacade;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.core.annotation.Order;
 import org.springframework.transaction.annotation.Transactional;
 
+// 글 모듈의 초기 데이터
 @Configuration
 @Slf4j
-public class DataInit {
+public class PostDataInit {
     // 같은 클래스 안에서 직접 호출하면 @Transactional 이 적용되지 않으므로, 프록시(self)를 거쳐 호출한다.
-    private final DataInit self;
-    private final MemberFacade memberFacade;
+    private final PostDataInit self;
     private final PostFacade postFacade;
 
-    public DataInit(@Lazy DataInit self, MemberFacade memberFacade, PostFacade postFacade) {
+    public PostDataInit(@Lazy PostDataInit self, PostFacade postFacade) {
         this.self = self;
-        this.memberFacade = memberFacade;
         this.postFacade = postFacade;
     }
 
     @Bean
-    public ApplicationRunner baseInitDataRunner() {
+    @Order(2)
+    public ApplicationRunner postDataInitApplicationRunner() {
         return _ -> {
-            self.makeBaseMembers();
             self.makeBasePosts();
             self.makeBasePostComments();
         };
-    }
-
-    @Transactional
-    public void makeBaseMembers() {
-        // 이미 회원이 있으면 건너뛴다.
-        if (memberFacade.count() > 0) return;
-
-        Member system = memberFacade.join("system", "1234", "시스템").getData();
-        Member holding = memberFacade.join("holding", "1234", "홀딩").getData();
-        Member admin = memberFacade.join("admin", "1234", "관리자").getData();
-        Member user1 = memberFacade.join("user1", "1234", "사용자1").getData();
-        Member user2 = memberFacade.join("user2", "1234", "사용자2").getData();
-        Member user3 = memberFacade.join("user3", "1234", "사용자3").getData();
-
-        log.debug("기본 회원 {}명 생성", memberFacade.count());
     }
 
     @Transactional
