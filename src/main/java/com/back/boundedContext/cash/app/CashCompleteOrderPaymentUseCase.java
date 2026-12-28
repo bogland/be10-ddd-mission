@@ -6,22 +6,18 @@ import com.back.global.eventPublisher.EventPublisher;
 import com.back.shared.cash.event.CashOrderPaymentFailedEvent;
 import com.back.shared.cash.event.CashOrderPaymentSucceededEvent;
 import com.back.shared.market.dto.OrderDto;
-import com.back.shared.market.event.MarketOrderPaymentRequestedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 // 주문 결제를 지갑에서 처리하고, 결과를 이벤트로 알린다. 트랜잭션은 Facade 가 건다.
-// 이벤트 객체를 그대로 받는 것은 38강에서 고칠 부분이다.
+// 어떤 경로(이벤트, API 등)로 호출됐는지는 모른다. 필요한 값만 받는다.
 @Service
 @RequiredArgsConstructor
 public class CashCompleteOrderPaymentUseCase {
     private final CashSupport cashSupport;
     private final EventPublisher eventPublisher;
 
-    public void handle(MarketOrderPaymentRequestedEvent event) {
-        OrderDto order = event.getOrder();
-        long pgPaymentAmount = event.getPgPaymentAmount();
-
+    public void completeOrderPayment(OrderDto order, long pgPaymentAmount) {
         Wallet customerWallet = cashSupport.findWalletByHolderId(order.getCustomerId()).orElseThrow();
         Wallet holdingWallet = cashSupport.findHoldingWallet().orElseThrow();
 
