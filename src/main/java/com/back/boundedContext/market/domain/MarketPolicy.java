@@ -1,7 +1,17 @@
 package com.back.boundedContext.market.domain;
 
-// 마켓 모듈의 정책 값
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+// 마켓 모듈의 정책 값. 숫자는 application.yml 에서 받는다.
+// OrderItem 같은 엔티티는 빈을 주입받을 수 없어서 static 필드로 둔다.
+@Service
 public class MarketPolicy {
     // 판매가 중 판매자 몫의 비율(%). 나머지 10% 는 수수료다.
-    public static final double PRODUCT_PAYOUT_RATE = 90;
+    public static double PRODUCT_PAYOUT_RATE;
+
+    @Value("${custom.market.product.payoutRate}")
+    public void setProductPayoutRate(double rate) {
+        PRODUCT_PAYOUT_RATE = rate;
+    }
 }

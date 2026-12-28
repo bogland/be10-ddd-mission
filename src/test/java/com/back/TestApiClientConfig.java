@@ -25,10 +25,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 // 테스트는 실제 서버(8080)를 띄우지 않고 외부(토스)에도 나가지 않는다. HTTP 호출을 하는 클래스들을 대역으로 바꾼다.
 @TestConfiguration
 public class TestApiClientConfig {
+    // 대역은 HTTP 호출을 하지 않으므로 주소는 쓰이지 않는다.
+    private static final String UNUSED_URL = "http://unused";
+
     @Bean
     @Primary
     MemberApiClient testMemberApiClient(MemberFacade memberFacade) {
-        return new MemberApiClient() {
+        return new MemberApiClient(UNUSED_URL) {
             @Override
             public String getRandomSecureTip() {
                 return memberFacade.getRandomSecureTip();
@@ -40,7 +43,7 @@ public class TestApiClientConfig {
     @Bean
     @Primary
     PostApiClient testPostApiClient(ObjectProvider<MockMvc> mockMvcProvider, JsonMapper jsonMapper) {
-        return new PostApiClient() {
+        return new PostApiClient(UNUSED_URL) {
             @Override
             public List<PostDto> getItems() {
                 return jsonMapper.readValue(getBody(mockMvcProvider, "/api/v1/post/posts"), new TypeReference<>() {
@@ -58,7 +61,7 @@ public class TestApiClientConfig {
     @Bean
     @Primary
     CashApiClient testCashApiClient(ObjectProvider<MockMvc> mockMvcProvider, JsonMapper jsonMapper) {
-        return new CashApiClient() {
+        return new CashApiClient(UNUSED_URL) {
             @Override
             public WalletDto getItemByHolderId(int holderId) {
                 return jsonMapper.readValue(

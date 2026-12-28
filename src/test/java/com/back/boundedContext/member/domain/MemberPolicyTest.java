@@ -1,5 +1,6 @@
 package com.back.boundedContext.member.domain;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class MemberPolicyTest {
     private final MemberPolicy memberPolicy = new MemberPolicy();
+
+    // 스프링 없이 만든 객체라 yml 값이 들어오지 않는다. 직접 넣어 준다.
+    @BeforeEach
+    void setUp() {
+        memberPolicy.setPasswordChangeDays(90);
+    }
 
     @Test
     @DisplayName("비밀번호 변경 주기는 90일이다")
