@@ -5,6 +5,8 @@ import com.back.boundedContext.market.domain.MarketMember;
 import com.back.boundedContext.market.domain.Order;
 import com.back.boundedContext.market.domain.Product;
 import com.back.global.rsData.RsData;
+import com.back.shared.cash.event.CashOrderPaymentFailedEvent;
+import com.back.shared.cash.event.CashOrderPaymentSucceededEvent;
 import com.back.shared.market.dto.MarketMemberDto;
 import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +24,8 @@ public class MarketFacade {
     private final MarketCreateProductUseCase marketCreateProductUseCase;
     private final MarketCreateCartUseCase marketCreateCartUseCase;
     private final MarketCreateOrderUseCase marketCreateOrderUseCase;
+    private final MarketCompleteOrderPaymentUseCase marketCompleteOrderPaymentUseCase;
+    private final MarketCancelOrderRequestPaymentUseCase marketCancelOrderRequestPaymentUseCase;
 
     @Transactional
     public MarketMember syncMember(MemberDto member) {
@@ -59,6 +63,23 @@ public class MarketFacade {
         return marketCreateOrderUseCase.createOrder(cart);
     }
 
+    // 주문에 요청 시각을 기록하고 결제 요청 이벤트를 발행한다. 실제 돈 처리는 캐시 모듈이 한다.
+    @Transactional
+    public void requestPayment(Order order, long pgPaymentAmount) {
+        order.requestPayment(pgPaymentAmount);
+    }
+
+    // 이벤트 객체를 그대로 받는 것은 38강에서 고칠 부분이다.
+    @Transactional
+    public void handle(CashOrderPaymentSucceededEvent event) {
+        marketCompleteOrderPaymentUseCase.handle(event);
+    }
+
+    @Transactional
+    public void handle(CashOrderPaymentFailedEvent event) {
+        marketCancelOrderRequestPaymentUseCase.handle(event);
+    }
+
     @Transactional(readOnly = true)
     public long productsCount() {
         return marketSupport.countProducts();
@@ -82,5 +103,10 @@ public class MarketFacade {
     @Transactional(readOnly = true)
     public long ordersCount() {
         return marketSupport.countOrders();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Order> findOrderById(int id) {
+        return marketSupport.findOrderById(id);
     }
 }

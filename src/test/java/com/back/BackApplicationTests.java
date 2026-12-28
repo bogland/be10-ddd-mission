@@ -17,6 +17,10 @@ import com.back.shared.member.event.MemberModifiedEvent;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
+import com.back.shared.cash.event.CashOrderPaymentFailedEvent;
+import com.back.shared.cash.event.CashOrderPaymentSucceededEvent;
+import com.back.shared.market.event.MarketOrderPaymentRequestedEvent;
+import com.back.boundedContext.market.domain.Order;
 import com.back.shared.market.event.MarketMemberCreatedEvent;
 import com.back.boundedContext.market.app.MarketFacade;
 import com.back.boundedContext.market.in.MarketDataInit;
@@ -39,6 +43,7 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -127,6 +132,8 @@ class BackApplicationTests {
     private MarketDataInit marketDataInit;
     @Autowired
     private MarketFacade marketFacade;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -455,11 +462,11 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("user1 지갑은 300,000원, user2 지갑은 150,000원, 나머지는 0원이다")
+    @DisplayName("1번 주문 결제 후 user1 지갑은 230,000원, holding 지갑은 70,000원, user2 지갑은 150,000원이다")
     void t23() {
         List<Long> balances = jdbcTemplate.queryForList("SELECT BALANCE FROM CASH_WALLET ORDER BY ID", Long.class);
 
-        assertThat(balances).containsExactly(0L, 0L, 0L, 300_000L, 150_000L, 0L);
+        assertThat(balances).containsExactly(0L, 70_000L, 0L, 230_000L, 150_000L, 0L);
     }
 
     @Test
@@ -468,6 +475,7 @@ class BackApplicationTests {
         List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
                 SELECT WALLET_ID, HOLDER_ID, EVENT_TYPE, REL_TYPE_CODE, REL_ID, AMOUNT, BALANCE
                 FROM CASH_CASH_LOG
+                WHERE EVENT_TYPE = '충전__무통장입금'
                 ORDER BY ID
                 """);
 
@@ -488,7 +496,7 @@ class BackApplicationTests {
         cashDataInit.makeBaseCredits();
 
         assertThat(jdbcTemplate.queryForObject("SELECT SUM(BALANCE) FROM CASH_WALLET", Long.class)).isEqualTo(450_000L);
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG", Integer.class)).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG WHERE EVENT_TYPE = '충전__무통장입금'", Integer.class)).isEqualTo(4);
     }
 
     @Test
@@ -509,7 +517,7 @@ class BackApplicationTests {
         assertThat(applicationEvents.stream(CashMemberCreatedEvent.class)).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_WALLET", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = ?", Long.class, user1.getId()))
-                .isEqualTo(300_000L);
+                .isEqualTo(230_000L);
     }
 
     @Test
@@ -703,5 +711,83 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_ORDER", Integer.class)).isEqualTo(3);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_ORDER_ITEM", Integer.class)).isEqualTo(9);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART_ITEM", Integer.class)).isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("1번 주문만 결제 요청 시각과 결제 완료 시각이 모두 채워져 있다")
+    void t41() {
+        List<Map<String, Object>> orders = jdbcTemplate.queryForList(
+                "SELECT ID, REQUEST_PAYMENT_DATE, PAYMENT_DATE FROM MARKET_ORDER ORDER BY ID"
+        );
+
+        assertThat(orders).hasSize(3);
+        assertThat(orders.get(0).get("REQUEST_PAYMENT_DATE")).isNotNull();
+        assertThat(orders.get(0).get("PAYMENT_DATE")).isNotNull();
+        assertThat(orders.subList(1, 3)).allSatisfy(row -> {
+            assertThat(row.get("REQUEST_PAYMENT_DATE")).isNull();
+            assertThat(row.get("PAYMENT_DATE")).isNull();
+        });
+    }
+
+    @Test
+    @DisplayName("주문 결제는 구매자 지갑의 사용 로그와 holding 지갑의 임시보관 로그 2건을 남긴다")
+    void t42() {
+        List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
+                SELECT WALLET_ID, EVENT_TYPE, REL_ID, AMOUNT, BALANCE
+                FROM CASH_CASH_LOG
+                WHERE REL_TYPE_CODE = 'Order'
+                ORDER BY ID
+                """);
+
+        assertThat(logs).hasSize(2);
+        assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(4, 2);
+        assertThat(logs).extracting(row -> row.get("EVENT_TYPE")).containsExactly("사용__주문결제", "임시보관__주문결제");
+        assertThat(logs).extracting(row -> row.get("AMOUNT")).containsExactly(-70_000L, 70_000L);
+        assertThat(logs).extracting(row -> row.get("BALANCE")).containsExactly(230_000L, 70_000L);
+        assertThat(logs).allSatisfy(row -> assertThat(row.get("REL_ID")).isEqualTo(1));
+    }
+
+    @Test
+    @DisplayName("결제 초기화를 다시 실행해도 이미 결제된 주문은 다시 결제되지 않는다")
+    void t43() {
+        marketDataInit.makeBasePaidOrders();
+
+        assertThat(applicationEvents.stream(MarketOrderPaymentRequestedEvent.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 4", Long.class)).isEqualTo(230_000L);
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isEqualTo(70_000L);
+    }
+
+    @Test
+    @DisplayName("잔액이 부족하면 실패 이벤트가 나가고, 결제 요청 시각이 다시 비워지며 잔액과 로그는 그대로다")
+    void t44() {
+        Long sumBefore = jdbcTemplate.queryForObject("SELECT SUM(BALANCE) FROM CASH_WALLET", Long.class);
+        Integer logCountBefore = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG", Integer.class);
+
+        // 잔액이 0원인 user3 의 3번 주문(25,000원)을 PG 결제 없이 결제 요청한다.
+        // 엔티티를 조회한 트랜잭션 안에서 요청해야 변경이 저장되므로 트랜잭션으로 감싼다.
+        transactionTemplate.executeWithoutResult(_ -> {
+            Order order3 = marketFacade.findOrderById(3).orElseThrow();
+
+            marketFacade.requestPayment(order3, 0);
+        });
+
+        assertThat(applicationEvents.stream(MarketOrderPaymentRequestedEvent.class)).hasSize(1);
+        assertThat(applicationEvents.stream(CashOrderPaymentSucceededEvent.class)).isEmpty();
+        assertThat(applicationEvents.stream(CashOrderPaymentFailedEvent.class)).singleElement().satisfies(event -> {
+            assertThat(event.getResultCode()).isEqualTo("400-1");
+            assertThat(event.getMsg()).contains("3번 주문");
+            assertThat(event.getOrder().getId()).isEqualTo(3);
+            assertThat(event.getShortfallAmount()).isEqualTo(25_000L);
+        });
+
+        Map<String, Object> order = jdbcTemplate.queryForMap(
+                "SELECT REQUEST_PAYMENT_DATE, PAYMENT_DATE FROM MARKET_ORDER WHERE ID = 3"
+        );
+
+        assertThat(order.get("REQUEST_PAYMENT_DATE")).isNull();
+        assertThat(order.get("PAYMENT_DATE")).isNull();
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 6", Long.class)).isEqualTo(0L);
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(BALANCE) FROM CASH_WALLET", Long.class)).isEqualTo(sumBefore);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG", Integer.class)).isEqualTo(logCountBefore);
     }
 }

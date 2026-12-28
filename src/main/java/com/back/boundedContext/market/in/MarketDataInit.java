@@ -3,6 +3,7 @@ package com.back.boundedContext.market.in;
 import com.back.boundedContext.market.app.MarketFacade;
 import com.back.boundedContext.market.domain.Cart;
 import com.back.boundedContext.market.domain.MarketMember;
+import com.back.boundedContext.market.domain.Order;
 import com.back.boundedContext.market.domain.Product;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
@@ -39,6 +40,7 @@ public class MarketDataInit {
             self.makeBaseProducts();
             self.makeBaseCartItems();
             self.makeBaseOrders();
+            self.makeBasePaidOrders();
         };
     }
 
@@ -128,5 +130,16 @@ public class MarketDataInit {
         cart1.addItem(marketFacade.findProductById(2).orElseThrow());
         cart1.addItem(marketFacade.findProductById(3).orElseThrow());
         cart1.addItem(marketFacade.findProductById(4).orElseThrow());
+    }
+
+    // 1번 주문(user1, 70,000원)을 PG 결제 없이 예치금만으로 결제한다.
+    @Transactional
+    public void makeBasePaidOrders() {
+        Order order1 = marketFacade.findOrderById(1).orElseThrow();
+
+        // 이미 결제했으면 건너뛴다.
+        if (order1.isPaid()) return;
+
+        marketFacade.requestPayment(order1, 0);
     }
 }

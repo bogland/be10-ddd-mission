@@ -1,6 +1,8 @@
 package com.back.boundedContext.market.domain;
 
 import com.back.global.jpa.entity.BaseIdAndTime;
+import com.back.shared.market.dto.OrderDto;
+import com.back.shared.market.event.MarketOrderPaymentRequestedEvent;
 import jakarta.persistence.Entity;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
@@ -8,6 +10,7 @@ import jakarta.persistence.Table;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,6 +25,10 @@ import static jakarta.persistence.FetchType.LAZY;
 public class Order extends BaseIdAndTime {
     @ManyToOne(fetch = LAZY)
     private MarketMember buyer;
+    // 결제를 요청한 시각. 결제에 실패하면 다시 비운다.
+    private LocalDateTime requestPaymentDate;
+    // 결제가 완료된 시각. 값이 있으면 결제된 주문이다.
+    private LocalDateTime paymentDate;
     // 품목들의 정가 합계, 판매가 합계
     private long price;
     private long salePrice;
@@ -50,5 +57,25 @@ public class Order extends BaseIdAndTime {
 
         price += product.getPrice();
         salePrice += product.getSalePrice();
+    }
+
+    // 결제를 요청한다. 요청 시각을 먼저 기록한 뒤에 DTO 를 만들어야 이벤트에 그 값이 담긴다.
+    public void requestPayment(long pgPaymentAmount) {
+        requestPaymentDate = LocalDateTime.now();
+
+        publishEvent(new MarketOrderPaymentRequestedEvent(new OrderDto(this), pgPaymentAmount));
+    }
+
+    // 결제 실패 시 요청을 되돌린다. (보상)
+    public void cancelRequestPayment() {
+        requestPaymentDate = null;
+    }
+
+    public void completePayment() {
+        paymentDate = LocalDateTime.now();
+    }
+
+    public boolean isPaid() {
+        return paymentDate != null;
     }
 }
