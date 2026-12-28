@@ -22,6 +22,8 @@ import com.back.shared.market.event.MarketOrderPaymentRequestedEvent;
 import com.back.boundedContext.market.domain.Order;
 import com.back.shared.market.event.MarketMemberCreatedEvent;
 import com.back.boundedContext.market.app.MarketFacade;
+import com.back.boundedContext.payout.app.PayoutFacade;
+import com.back.shared.payout.event.PayoutMemberCreatedEvent;
 import com.back.boundedContext.market.in.MarketDataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
@@ -84,6 +86,8 @@ class BackApplicationTests {
     private MarketDataInit marketDataInit;
     @Autowired
     private MarketFacade marketFacade;
+    @Autowired
+    private PayoutFacade payoutFacade;
     @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
@@ -259,7 +263,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "PAYOUT_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -828,5 +832,34 @@ class BackApplicationTests {
             assertThat(post.toDto().getModelTypeCode()).isEqualTo(post.getModelTypeCode()).isEqualTo("Post");
             assertThat(order.toDto().getModelTypeCode()).isEqualTo(order.getModelTypeCode()).isEqualTo("Order");
         });
+    }
+
+    @Test
+    @DisplayName("PAYOUT_MEMBER 에도 회원 6명이 같은 id, username, 생성일, 활동점수로 복제된다")
+    void t51() {
+        Integer sameCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM MEMBER_MEMBER M
+                INNER JOIN PAYOUT_MEMBER PM ON PM.ID = M.ID
+                WHERE PM.USERNAME = M.USERNAME
+                AND PM.NICKNAME = M.NICKNAME
+                AND PM.CREATE_DATE = M.CREATE_DATE
+                AND PM.ACTIVITY_SCORE = M.ACTIVITY_SCORE
+                AND PM.PASSWORD = ''
+                """, Integer.class);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_MEMBER", Integer.class)).isEqualTo(6);
+        assertThat(sameCount).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("이미 있는 회원을 정산 모듈에 다시 동기화하면 PayoutMemberCreatedEvent 가 나가지 않는다")
+    void t52() {
+        Member user1 = memberFacade.findByUsername("user1").orElseThrow();
+
+        payoutFacade.syncMember(user1.toDto());
+
+        assertThat(applicationEvents.stream(PayoutMemberCreatedEvent.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_MEMBER", Integer.class)).isEqualTo(6);
     }
 }

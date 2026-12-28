@@ -2,6 +2,7 @@ package com.back;
 
 import com.back.TestApiClientConfig.FakeTossPaymentsService;
 import com.back.global.exception.DomainException;
+import com.back.shared.market.event.MarketOrderPaymentCompletedEvent;
 import com.back.shared.market.out.TossPaymentsService.TossPaymentsConfirmRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -27,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:db_test_toss;MODE=MySQL")
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
+@RecordApplicationEvents
 @Import(TestApiClientConfig.class)
 class OrderPaymentByTossTests {
     @Autowired
@@ -35,6 +39,8 @@ class OrderPaymentByTossTests {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private FakeTossPaymentsService tossPaymentsService;
+    @Autowired
+    private ApplicationEvents applicationEvents;
 
     @Test
     @DisplayName("PG 결제 금액으로 지갑을 충전한 뒤 주문 결제가 완료되고, 같은 주문을 다시 결제하면 400-3 이다")
@@ -66,6 +72,11 @@ class OrderPaymentByTossTests {
         assertThat(order.get("REQUEST_PAYMENT_DATE")).isNotNull();
         assertThat(order.get("PAYMENT_DATE")).isNotNull();
         assertThat(order.get("CANCEL_DATE")).isNull();
+
+        // 결제가 끝나면 마켓이 결제 완료 이벤트를 한 번 발행한다. 정산 모듈이 이것을 듣는다.
+        assertThat(applicationEvents.stream(MarketOrderPaymentCompletedEvent.class))
+                .extracting(event -> event.getOrder().getId())
+                .containsExactly(3);
 
         List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
                 SELECT WALLET_ID, EVENT_TYPE, AMOUNT, BALANCE

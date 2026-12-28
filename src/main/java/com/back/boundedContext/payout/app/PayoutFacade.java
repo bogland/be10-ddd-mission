@@ -1,0 +1,32 @@
+package com.back.boundedContext.payout.app;
+
+import com.back.shared.market.dto.OrderDto;
+import com.back.shared.member.dto.MemberDto;
+import com.back.shared.payout.dto.PayoutMemberDto;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+// 정산 모듈의 창구. 트랜잭션을 걸고 UseCase 에 일을 넘긴다.
+@Service
+@RequiredArgsConstructor
+public class PayoutFacade {
+    private final PayoutSyncMemberUseCase payoutSyncMemberUseCase;
+    private final PayoutCreatePayoutUseCase payoutCreatePayoutUseCase;
+    private final PayoutAddPayoutCandidateItemsUseCase payoutAddPayoutCandidateItemsUseCase;
+
+    @Transactional
+    public void syncMember(MemberDto member) {
+        payoutSyncMemberUseCase.syncMember(member);
+    }
+
+    @Transactional
+    public void createPayout(PayoutMemberDto payee) {
+        payoutCreatePayoutUseCase.createPayout(payee);
+    }
+
+    @Transactional
+    public void addPayoutCandidateItems(OrderDto order) {
+        payoutAddPayoutCandidateItemsUseCase.addPayoutCandidateItems(order);
+    }
+}
