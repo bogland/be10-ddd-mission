@@ -64,9 +64,13 @@ public class MarketFacade {
     }
 
     // 주문에 요청 시각을 기록하고 결제 요청 이벤트를 발행한다. 실제 돈 처리는 캐시 모듈이 한다.
+    // 넘겨받은 주문은 트랜잭션 밖에서 조회된 것일 수 있다(컨트롤러). 그런 객체는 바꿔도 저장되지 않고
+    // 지연 로딩도 되지 않으므로, 이 트랜잭션 안에서 다시 조회한 주문으로 처리한다.
     @Transactional
     public void requestPayment(Order order, long pgPaymentAmount) {
-        order.requestPayment(pgPaymentAmount);
+        Order managedOrder = marketSupport.findOrderById(order.getId()).orElseThrow();
+
+        managedOrder.requestPayment(pgPaymentAmount);
     }
 
     // 이벤트 객체를 그대로 받는 것은 38강에서 고칠 부분이다.

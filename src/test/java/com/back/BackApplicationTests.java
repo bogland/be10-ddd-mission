@@ -14,7 +14,6 @@ import com.back.global.rsData.RsData;
 import com.back.shared.cash.event.CashMemberCreatedEvent;
 import com.back.shared.member.dto.MemberDto;
 import com.back.shared.member.event.MemberModifiedEvent;
-import com.back.shared.member.out.MemberApiClient;
 import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.out.PostApiClient;
 import com.back.shared.cash.event.CashOrderPaymentFailedEvent;
@@ -30,13 +29,11 @@ import com.back.boundedContext.member.app.MemberFacade;
 import com.back.boundedContext.post.app.PostFacade;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.event.ApplicationEvents;
@@ -44,10 +41,7 @@ import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -55,6 +49,7 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -63,51 +58,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 @AutoConfigureMockMvc
 @RecordApplicationEvents
+@Import(TestApiClientConfig.class)
 class BackApplicationTests {
-    // 테스트는 실제 서버(8080)를 띄우지 않으므로, HTTP 호출 대신 회원 모듈의 Facade 를 바로 부르는 대역을 쓴다.
-    @TestConfiguration
-    static class TestConfig {
-        @Bean
-        @Primary
-        MemberApiClient testMemberApiClient(MemberFacade memberFacade) {
-            return new MemberApiClient() {
-                @Override
-                public String getRandomSecureTip() {
-                    return memberFacade.getRandomSecureTip();
-                }
-            };
-        }
-
-        // 글 API 도 실제 HTTP 대신 MockMvc 로 호출한다. MockMvc 는 호출하는 시점에 꺼내 쓴다. 응답 JSON 을 PostDto 로 되돌리는 과정은 그대로 거친다.
-        @Bean
-        @Primary
-        PostApiClient testPostApiClient(ObjectProvider<MockMvc> mockMvcProvider, JsonMapper jsonMapper) {
-            return new PostApiClient() {
-                @Override
-                public List<PostDto> getItems() {
-                    return jsonMapper.readValue(getBody("/api/v1/post/posts"), new TypeReference<>() {
-                    });
-                }
-
-                @Override
-                public PostDto getItem(int id) {
-                    return jsonMapper.readValue(getBody("/api/v1/post/posts/" + id), PostDto.class);
-                }
-
-                private String getBody(String url) {
-                    try {
-                        return mockMvcProvider.getObject().perform(get(url))
-                                .andReturn()
-                                .getResponse()
-                                .getContentAsString(StandardCharsets.UTF_8);
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                }
-            };
-        }
-    }
-
     @Autowired
     private MockMvc mockMvc;
     @Autowired
@@ -134,6 +86,8 @@ class BackApplicationTests {
     private MarketFacade marketFacade;
     @Autowired
     private TransactionTemplate transactionTemplate;
+    @Autowired
+    private TestApiClientConfig.FakeTossPaymentsService tossPaymentsService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -789,5 +743,77 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 6", Long.class)).isEqualTo(0L);
         assertThat(jdbcTemplate.queryForObject("SELECT SUM(BALANCE) FROM CASH_WALLET", Long.class)).isEqualTo(sumBefore);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG", Integer.class)).isEqualTo(logCountBefore);
+    }
+
+    @Test
+    @DisplayName("지갑 조회 API 는 주인 id 로 지갑을 돌려준다")
+    void t45() throws Exception {
+        mockMvc.perform(get("/api/v1/cash/wallets/by-holder/4"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(4))
+                .andExpect(jsonPath("$.holderId").value(4))
+                .andExpect(jsonPath("$.holderName").value("user1"))
+                .andExpect(jsonPath("$.balance").value(230_000));
+    }
+
+    private void assertConfirmPaymentRejected(int orderId, String tossOrderId, long amount, String resultCode) {
+        String reqBody = """
+                {
+                    "paymentKey": "test_payment_key",
+                    "orderId": "%s",
+                    "amount": %d
+                }
+                """.formatted(tossOrderId, amount);
+
+        assertThatThrownBy(() -> mockMvc.perform(post("/api/v1/market/orders/%d/payment/confirm/by/tossPayments".formatted(orderId))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(reqBody)))
+                .rootCause()
+                .isInstanceOf(DomainException.class)
+                .hasMessageContaining(resultCode);
+
+        // 거절된 요청은 토스 승인까지 가지 않는다.
+        assertThat(tossPaymentsService.getRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이미 결제된 1번 주문을 다시 결제하면 400-3 이고, 토스 승인을 요청하지 않는다")
+    void t46() {
+        assertConfirmPaymentRejected(1, "order-1-a1b2c3", 70_000, "400-3");
+    }
+
+    @Test
+    @DisplayName("지갑 잔액 + PG 결제 금액이 주문 금액보다 적으면 400-4 이고, 토스 승인을 요청하지 않는다")
+    void t47() {
+        // user3 의 잔액은 0원, 3번 주문은 25,000원
+        assertConfirmPaymentRejected(3, "order-3-a1b2c3", 24_999, "400-4");
+    }
+
+    @Test
+    @DisplayName("토스 주문번호 가운데 값이 URL 의 주문번호와 다르거나 형식이 틀리면 400-5 이다")
+    void t48() {
+        assertConfirmPaymentRejected(3, "order-2-a1b2c3", 25_000, "400-5");
+        assertConfirmPaymentRejected(3, "order3", 25_000, "400-5");
+        assertConfirmPaymentRejected(3, "order-x-a1b2c3", 25_000, "400-5");
+    }
+
+    @Test
+    @DisplayName("paymentKey 가 비어 있거나 금액이 0 이하이면 400 응답이다")
+    void t49() throws Exception {
+        mockMvc.perform(post("/api/v1/market/orders/3/payment/confirm/by/tossPayments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"paymentKey": "", "orderId": "order-3-a1b2c3", "amount": 25000}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/market/orders/3/payment/confirm/by/tossPayments")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"paymentKey": "test_payment_key", "orderId": "order-3-a1b2c3", "amount": 0}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        assertThat(tossPaymentsService.getRequests()).isEmpty();
     }
 }
