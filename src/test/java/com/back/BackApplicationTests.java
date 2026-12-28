@@ -816,4 +816,17 @@ class BackApplicationTests {
 
         assertThat(tossPaymentsService.getRequests()).isEmpty();
     }
+
+    @Test
+    @DisplayName("DTO 의 타입 코드는 엔티티의 타입 코드와 같다")
+    void t50() {
+        // toDto() 는 지연 로딩인 작성자·구매자를 읽으므로 트랜잭션 안에서 부른다.
+        transactionTemplate.executeWithoutResult(status -> {
+            Post post = postFacade.findById(1).orElseThrow();
+            Order order = marketFacade.findOrderById(1).orElseThrow();
+
+            assertThat(post.toDto().getModelTypeCode()).isEqualTo(post.getModelTypeCode()).isEqualTo("Post");
+            assertThat(order.toDto().getModelTypeCode()).isEqualTo(order.getModelTypeCode()).isEqualTo("Order");
+        });
+    }
 }

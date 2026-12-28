@@ -1,5 +1,6 @@
 package com.back.global.rsData;
 
+import com.back.standard.resultType.ResultType;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 
@@ -7,7 +8,7 @@ import lombok.Getter;
 // resultCode 는 "201-1" 처럼 앞 3자리가 HTTP 상태코드와 같은 의미를 갖는다.
 @AllArgsConstructor
 @Getter
-public class RsData<T> {
+public class RsData<T> implements ResultType {
     private final String resultCode;
     private final String msg;
     private final T data;

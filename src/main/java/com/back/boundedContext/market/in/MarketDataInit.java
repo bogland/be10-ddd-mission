@@ -65,12 +65,12 @@ public class MarketDataInit {
         MarketMember user3 = marketFacade.findMemberByUsername("user3").orElseThrow();
 
         // 글의 id, 제목, 내용을 값으로 넘긴다. 상품은 글 엔티티를 알지 못한다.
-        marketFacade.createProduct(user1, "Post", post1.getId(), post1.getTitle(), post1.getContent(), 10_000, 10_000);
-        marketFacade.createProduct(user1, "Post", post2.getId(), post2.getTitle(), post2.getContent(), 15_000, 15_000);
-        marketFacade.createProduct(user1, "Post", post3.getId(), post3.getTitle(), post3.getContent(), 20_000, 20_000);
-        marketFacade.createProduct(user2, "Post", post4.getId(), post4.getTitle(), post4.getContent(), 25_000, 25_000);
-        marketFacade.createProduct(user2, "Post", post5.getId(), post5.getTitle(), post5.getContent(), 30_000, 30_000);
-        marketFacade.createProduct(user3, "Post", post6.getId(), post6.getTitle(), post6.getContent(), 35_000, 35_000);
+        marketFacade.createProduct(user1, post1.getModelTypeCode(), post1.getId(), post1.getTitle(), post1.getContent(), 10_000, 10_000);
+        marketFacade.createProduct(user1, post2.getModelTypeCode(), post2.getId(), post2.getTitle(), post2.getContent(), 15_000, 15_000);
+        marketFacade.createProduct(user1, post3.getModelTypeCode(), post3.getId(), post3.getTitle(), post3.getContent(), 20_000, 20_000);
+        marketFacade.createProduct(user2, post4.getModelTypeCode(), post4.getId(), post4.getTitle(), post4.getContent(), 25_000, 25_000);
+        marketFacade.createProduct(user2, post5.getModelTypeCode(), post5.getId(), post5.getTitle(), post5.getContent(), 30_000, 30_000);
+        marketFacade.createProduct(user3, post6.getModelTypeCode(), post6.getId(), post6.getTitle(), post6.getContent(), 35_000, 35_000);
     }
 
     // user1 4개, user2 3개, user3 2개를 장바구니에 담는다.
