@@ -1,6 +1,7 @@
 package com.back.boundedContext.cash.in;
 
 import com.back.boundedContext.cash.app.CashFacade;
+import com.back.boundedContext.cash.domain.Wallet;
 import com.back.shared.cash.dto.WalletDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,13 +17,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class ApiV1WalletController {
     private final CashFacade cashFacade;
 
-    // WalletDto 를 만들 때 지연 로딩인 주인을 읽으므로, DTO 변환까지 트랜잭션 안에서 한다.
+    // toDto() 가 지연 로딩인 주인을 읽으므로, DTO 변환까지 트랜잭션 안에서 한다.
     @GetMapping("/by-holder/{holderId}")
     @Transactional(readOnly = true)
     public WalletDto getItemByHolder(@PathVariable int holderId) {
         return cashFacade
                 .findWalletByHolderId(holderId)
-                .map(WalletDto::new)
+                .map(Wallet::toDto)
                 .orElseThrow();
     }
 }

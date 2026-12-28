@@ -1,6 +1,7 @@
 package com.back.boundedContext.post.in;
 
 import com.back.boundedContext.post.app.PostFacade;
+import com.back.boundedContext.post.domain.Post;
 import com.back.shared.post.dto.PostDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,14 +19,14 @@ import java.util.List;
 public class ApiV1PostController {
     private final PostFacade postFacade;
 
-    // PostDto 를 만들 때 지연 로딩인 작성자를 읽으므로, DTO 변환까지 트랜잭션 안에서 한다.
+    // toDto() 가 지연 로딩인 작성자를 읽으므로, DTO 변환까지 트랜잭션 안에서 한다.
     @GetMapping
     @Transactional(readOnly = true)
     public List<PostDto> getItems() {
         return postFacade
                 .findByOrderByIdDesc()
                 .stream()
-                .map(PostDto::new)
+                .map(Post::toDto)
                 .toList();
     }
 
@@ -34,7 +35,7 @@ public class ApiV1PostController {
     public PostDto getItem(@PathVariable int id) {
         return postFacade
                 .findById(id)
-                .map(PostDto::new)
+                .map(Post::toDto)
                 .orElseThrow();
     }
 }

@@ -6,7 +6,6 @@ import com.back.boundedContext.post.out.PostRepository;
 import com.back.global.eventPublisher.EventPublisher;
 import com.back.global.rsData.RsData;
 import com.back.shared.member.out.MemberApiClient;
-import com.back.shared.post.dto.PostDto;
 import com.back.shared.post.event.PostCreatedEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,7 @@ public class PostWriteUseCase {
         Post post = postRepository.save(new Post(author, title, content));
 
         // "글을 쓰면 이벤트가 나간다"는 글쓰기 기능의 일부다.
-        eventPublisher.publish(new PostCreatedEvent(new PostDto(post)));
+        eventPublisher.publish(new PostCreatedEvent(post.toDto()));
 
         // 값을 받아와야 하므로 이벤트가 아니라 API 호출을 쓴다. 회원 모듈의 클래스는 모른다.
         String randomSecureTip = memberApiClient.getRandomSecureTip();

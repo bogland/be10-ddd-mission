@@ -3,7 +3,6 @@ package com.back.boundedContext.cash.app;
 import com.back.boundedContext.cash.domain.CashMember;
 import com.back.boundedContext.cash.out.CashMemberRepository;
 import com.back.global.eventPublisher.EventPublisher;
-import com.back.shared.cash.dto.CashMemberDto;
 import com.back.shared.cash.event.CashMemberCreatedEvent;
 import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +34,7 @@ public class CashSyncMemberUseCase {
 
         // 새 회원일 때만 알린다. 수정 때도 알리면 활동점수가 바뀔 때마다 지갑을 또 만들려고 한다.
         if (isNew) {
-            eventPublisher.publish(new CashMemberCreatedEvent(new CashMemberDto(cashMember)));
+            eventPublisher.publish(new CashMemberCreatedEvent(cashMember.toDto()));
         }
 
         return cashMember;

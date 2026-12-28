@@ -3,7 +3,6 @@ package com.back.boundedContext.market.app;
 import com.back.boundedContext.market.domain.MarketMember;
 import com.back.boundedContext.market.out.MarketMemberRepository;
 import com.back.global.eventPublisher.EventPublisher;
-import com.back.shared.market.dto.MarketMemberDto;
 import com.back.shared.market.event.MarketMemberCreatedEvent;
 import com.back.shared.member.dto.MemberDto;
 import lombok.RequiredArgsConstructor;
@@ -34,7 +33,7 @@ public class MarketSyncMemberUseCase {
 
         // 처음 만들어진 경우에만 알린다. 수정 동기화 때는 장바구니를 또 만들면 안 된다.
         if (isNew) {
-            eventPublisher.publish(new MarketMemberCreatedEvent(new MarketMemberDto(marketMember)));
+            eventPublisher.publish(new MarketMemberCreatedEvent(marketMember.toDto()));
         }
 
         return marketMember;

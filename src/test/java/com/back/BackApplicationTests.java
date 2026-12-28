@@ -466,7 +466,7 @@ class BackApplicationTests {
     void t27() {
         Member user1 = memberFacade.findByUsername("user1").orElseThrow();
 
-        cashFacade.syncMember(new MemberDto(user1));
+        cashFacade.syncMember(user1.toDto());
 
         assertThat(applicationEvents.stream(CashMemberCreatedEvent.class)).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_WALLET", Integer.class)).isEqualTo(6);
@@ -612,7 +612,7 @@ class BackApplicationTests {
     void t37() {
         Member user1 = memberFacade.findByUsername("user1").orElseThrow();
 
-        marketFacade.syncMember(new MemberDto(user1));
+        marketFacade.syncMember(user1.toDto());
 
         assertThat(applicationEvents.stream(MarketMemberCreatedEvent.class)).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MARKET_CART", Integer.class)).isEqualTo(6);

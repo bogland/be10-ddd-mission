@@ -65,7 +65,7 @@ public class Order extends BaseIdAndTime {
     public void requestPayment(long pgPaymentAmount) {
         requestPaymentDate = LocalDateTime.now();
 
-        publishEvent(new MarketOrderPaymentRequestedEvent(new OrderDto(this), pgPaymentAmount));
+        publishEvent(new MarketOrderPaymentRequestedEvent(toDto(), pgPaymentAmount));
     }
 
     // 결제 실패 시 요청을 되돌린다. (보상)
@@ -88,5 +88,20 @@ public class Order extends BaseIdAndTime {
     // 결제를 요청했지만 아직 완료도 취소도 되지 않은 상태
     public boolean isPaymentInProgress() {
         return requestPaymentDate != null && paymentDate == null && cancelDate == null;
+    }
+
+    // 다른 모듈에 넘길 값만 담아 DTO 로 만든다. shared 는 엔티티를 몰라도 된다.
+    public OrderDto toDto() {
+        return new OrderDto(
+                getId(),
+                getCreateDate(),
+                getModifyDate(),
+                buyer.getId(),
+                buyer.getNickname(),
+                price,
+                salePrice,
+                requestPaymentDate,
+                paymentDate
+        );
     }
 }

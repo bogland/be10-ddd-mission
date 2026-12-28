@@ -24,8 +24,20 @@ public class Member extends SourceMember {
         setActivityScore(getActivityScore() + amount);
 
         // 점수를 바꾼 뒤에 DTO 를 만들어야 바뀐 값이 복제본으로 전달된다.
-        publishEvent(new MemberModifiedEvent(new MemberDto(this)));
+        publishEvent(new MemberModifiedEvent(toDto()));
 
         return getActivityScore();
+    }
+
+    // 다른 모듈에 넘길 값만 담아 DTO 로 만든다. shared 는 엔티티를 몰라도 된다.
+    public MemberDto toDto() {
+        return new MemberDto(
+                getId(),
+                getCreateDate(),
+                getModifyDate(),
+                getUsername(),
+                getNickname(),
+                getActivityScore()
+        );
     }
 }
