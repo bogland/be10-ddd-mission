@@ -22,6 +22,8 @@ import com.back.shared.market.event.MarketOrderPaymentRequestedEvent;
 import com.back.boundedContext.market.domain.Order;
 import com.back.shared.market.event.MarketMemberCreatedEvent;
 import com.back.boundedContext.market.app.MarketFacade;
+import com.back.shared.market.dto.OrderItemDto;
+import com.back.shared.market.out.MarketApiClient;
 import com.back.boundedContext.payout.app.PayoutFacade;
 import com.back.shared.payout.event.PayoutMemberCreatedEvent;
 import com.back.boundedContext.market.in.MarketDataInit;
@@ -86,6 +88,8 @@ class BackApplicationTests {
     private MarketDataInit marketDataInit;
     @Autowired
     private MarketFacade marketFacade;
+    @Autowired
+    private MarketApiClient marketApiClient;
     @Autowired
     private PayoutFacade payoutFacade;
     @Autowired
@@ -881,5 +885,40 @@ class BackApplicationTests {
             assertThat(row.get("PAYOUT_DATE")).isNull();
         });
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("GET /api/v1/market/orders/1/items 는 1번 주문의 품목 4개를 구매자, 판매자 정보와 함께 돌려준다")
+    void t54() throws Exception {
+        mockMvc.perform(get("/api/v1/market/orders/1/items"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].id").value(1))
+                .andExpect(jsonPath("$[0].orderId").value(1))
+                .andExpect(jsonPath("$[0].buyerId").value(4))
+                .andExpect(jsonPath("$[0].sellerId").value(4))
+                .andExpect(jsonPath("$[0].productId").value(1))
+                .andExpect(jsonPath("$[0].salePrice").value(10_000))
+                .andExpect(jsonPath("$[0].payoutRate").value(90.0))
+                // 4번째 상품은 user2(5번)가 판매자다. 한 주문 안에 판매자가 여러 명이다.
+                .andExpect(jsonPath("$[3].id").value(4))
+                .andExpect(jsonPath("$[3].buyerId").value(4))
+                .andExpect(jsonPath("$[3].sellerId").value(5))
+                .andExpect(jsonPath("$[3].salePrice").value(25_000));
+    }
+
+    @Test
+    @DisplayName("MarketApiClient 로 받은 주문 품목은 OrderItemDto 로 되돌려진다")
+    void t55() {
+        List<OrderItemDto> items = marketApiClient.getOrderItems(1);
+
+        assertThat(items).extracting(OrderItemDto::getId).containsExactly(1, 2, 3, 4);
+        assertThat(items).extracting(OrderItemDto::getSellerId).containsExactly(4, 4, 4, 5);
+        assertThat(items).extracting(OrderItemDto::getSalePrice).containsExactly(10_000L, 15_000L, 20_000L, 25_000L);
+        assertThat(items).allSatisfy(item -> {
+            assertThat(item.getOrderId()).isEqualTo(1);
+            assertThat(item.getBuyerId()).isEqualTo(4);
+            assertThat(item.getPayoutRate()).isEqualTo(90.0);
+        });
     }
 }

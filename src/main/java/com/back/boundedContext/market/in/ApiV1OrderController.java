@@ -2,21 +2,27 @@ package com.back.boundedContext.market.in;
 
 import com.back.boundedContext.market.app.MarketFacade;
 import com.back.boundedContext.market.domain.Order;
+import com.back.boundedContext.market.domain.OrderItem;
 import com.back.global.exception.DomainException;
 import com.back.global.rsData.RsData;
 import com.back.shared.cash.out.CashApiClient;
+import com.back.shared.market.dto.OrderItemDto;
 import com.back.shared.market.out.TossPaymentsService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/market/orders")
@@ -79,6 +85,19 @@ public class ApiV1OrderController {
         marketFacade.requestPayment(order, reqBody.amount());
 
         return new RsData<>("202-1", "결제 프로세스가 시작되었습니다.");
+    }
+
+    // 다른 모듈(정산)이 주문 품목을 받아 가는 API.
+    // toDto() 가 지연 로딩인 주문, 구매자, 상품, 판매자를 읽으므로 DTO 변환까지 트랜잭션 안에서 한다.
+    @GetMapping("/{id}/items")
+    @Transactional(readOnly = true)
+    public List<OrderItemDto> getItems(@PathVariable int id) {
+        return marketFacade.findOrderById(id)
+                .orElseThrow()
+                .getItems()
+                .stream()
+                .map(OrderItem::toDto)
+                .toList();
     }
 
     // 토스에 보내는 orderId 는 "앞부분-주문번호-뒷부분" 형식이다. 가운데 주문번호를 꺼낸다. 형식이 틀리면 -1.

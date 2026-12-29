@@ -3,6 +3,8 @@ package com.back;
 import com.back.boundedContext.member.app.MemberFacade;
 import com.back.shared.cash.dto.WalletDto;
 import com.back.shared.cash.out.CashApiClient;
+import com.back.shared.market.dto.OrderItemDto;
+import com.back.shared.market.out.MarketApiClient;
 import com.back.shared.market.out.TossPaymentsService;
 import com.back.shared.member.out.MemberApiClient;
 import com.back.shared.post.dto.PostDto;
@@ -67,6 +69,22 @@ public class TestApiClientConfig {
                 return jsonMapper.readValue(
                         getBody(mockMvcProvider, "/api/v1/cash/wallets/by-holder/" + holderId),
                         WalletDto.class
+                );
+            }
+        };
+    }
+
+    // 주문 품목 API 도 MockMvc 로 호출한다.
+    @Bean
+    @Primary
+    MarketApiClient testMarketApiClient(ObjectProvider<MockMvc> mockMvcProvider, JsonMapper jsonMapper) {
+        return new MarketApiClient(UNUSED_URL) {
+            @Override
+            public List<OrderItemDto> getOrderItems(int orderId) {
+                return jsonMapper.readValue(
+                        getBody(mockMvcProvider, "/api/v1/market/orders/" + orderId + "/items"),
+                        new TypeReference<>() {
+                        }
                 );
             }
         };
