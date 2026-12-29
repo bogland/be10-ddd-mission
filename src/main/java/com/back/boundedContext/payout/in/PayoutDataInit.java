@@ -31,13 +31,13 @@ public class PayoutDataInit {
     private final PayoutDataInit self;
     private final PayoutFacade payoutFacade;
     private final JobOperator jobOperator;
-    private final Job payoutCollectItemsJob;
+    private final Job payoutCollectItemsAndCompletePayoutsJob;
 
-    public PayoutDataInit(@Lazy PayoutDataInit self, PayoutFacade payoutFacade, JobOperator jobOperator, Job payoutCollectItemsJob) {
+    public PayoutDataInit(@Lazy PayoutDataInit self, PayoutFacade payoutFacade, JobOperator jobOperator, Job payoutCollectItemsAndCompletePayoutsJob) {
         this.self = self;
         this.payoutFacade = payoutFacade;
         this.jobOperator = jobOperator;
-        this.payoutCollectItemsJob = payoutCollectItemsJob;
+        this.payoutCollectItemsAndCompletePayoutsJob = payoutCollectItemsAndCompletePayoutsJob;
     }
 
     // 마켓 초기화(@Order(3)) 뒤에 실행된다. 1번 주문이 결제되어 정산 후보가 만들어져 있어야 한다.
@@ -47,8 +47,8 @@ public class PayoutDataInit {
         return _ -> {
             self.forceMakePayoutReadyCandidatesItems();
             self.collectPayoutItemsMore();
-            self.runCollectPayoutItemsBatchJob();
             self.completePayoutsMore();
+            self.runCollectItemsAndCompletePayoutsBatchJob();
         };
     }
 
@@ -65,14 +65,21 @@ public class PayoutDataInit {
         );
     }
 
-    // 8건 중 4건만 직접 모은다. 나머지 4건은 아래 배치 잡이 처리한다.
+    // 8건 중 2건만 직접 모은다. 수령인 순으로 조회하므로 system 의 수수료 1,000 + 1,500 이 먼저 모인다.
     @Transactional
     public void collectPayoutItemsMore() {
-        payoutFacade.collectPayoutItemsMore(4);
+        payoutFacade.collectPayoutItemsMore(2);
+    }
+
+    // 방금 모인 system 의 2,500원짜리 정산서 1건만 직접 집행한다.
+    // 한 수령인이 정산을 한 번 받은 뒤 새 정산서로 또 받는 상황을 만들려는 것이다. 나머지는 배치 잡이 처리한다.
+    @Transactional
+    public void completePayoutsMore() {
+        payoutFacade.completePayoutsMore(1);
     }
 
     // 트랜잭션을 걸지 않는다. 배치가 스텝마다 자기 트랜잭션을 관리한다.
-    public void runCollectPayoutItemsBatchJob() {
+    public void runCollectItemsAndCompletePayoutsBatchJob() {
         // 같은 잡을 같은 파라미터로 이미 성공시켰으면 스프링 배치가 다시 실행하지 않는다.
         // 오늘 날짜를 넘기므로 하루에 한 번만 실행된다.
         JobParameters jobParameters = new JobParametersBuilder()
@@ -80,7 +87,7 @@ public class PayoutDataInit {
                 .toJobParameters();
 
         try {
-            jobOperator.start(payoutCollectItemsJob, jobParameters);
+            jobOperator.start(payoutCollectItemsAndCompletePayoutsJob, jobParameters);
         } catch (JobInstanceAlreadyCompleteException e) {
             log.error("Job instance already complete", e);
         } catch (JobExecutionAlreadyRunningException e) {
@@ -90,13 +97,5 @@ public class PayoutDataInit {
         } catch (JobRestartException e) {
             log.error("job restart exception", e);
         }
-    }
-
-    // 금액이 모인 정산서를 집행한다. 대상은 3건이라 첫 호출에서 모두 처리되고 나머지는 0건이다.
-    @Transactional
-    public void completePayoutsMore() {
-        payoutFacade.completePayoutsMore(4);
-        payoutFacade.completePayoutsMore(2);
-        payoutFacade.completePayoutsMore(2);
     }
 }

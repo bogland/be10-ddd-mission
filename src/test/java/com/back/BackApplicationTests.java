@@ -886,25 +886,25 @@ class BackApplicationTests {
         payoutFacade.syncMember(user1.toDto());
 
         assertThat(applicationEvents.stream(PayoutMemberCreatedEvent.class)).isEmpty();
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(9);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(10);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_MEMBER", Integer.class)).isEqualTo(6);
     }
 
     @Test
-    @DisplayName("금액이 모인 정산서 3건은 집행되었고, 회원마다 열려 있는 금액 0 의 정산서가 1개씩 있다")
+    @DisplayName("정산서 4건이 집행되었고(system 은 두 번), 회원마다 열려 있는 금액 0 의 정산서가 1개씩 있다")
     void t53() {
         List<Map<String, Object>> payouts = jdbcTemplate.queryForList(
-                "SELECT PAYEE_ID, AMOUNT, PAYOUT_DATE FROM PAYOUT_PAYOUT ORDER BY PAYEE_ID"
+                "SELECT PAYEE_ID, AMOUNT, PAYOUT_DATE FROM PAYOUT_PAYOUT ORDER BY PAYEE_ID, ID"
         );
 
-        // 처음 6건 + 집행된 3명에게 새로 만든 3건
-        assertThat(payouts).hasSize(9);
+        // 처음 6건 + 직접 집행 후 1건 + 배치 집행 후 3건
+        assertThat(payouts).hasSize(10);
 
-        // 집행된 정산서 : system 7,000 / user1 40,500 / user2 22,500
+        // 집행된 정산서 : system 2,500(직접) + 4,500(배치) = 7,000 / user1 40,500 / user2 22,500
         List<Map<String, Object>> completedPayouts = payouts.stream().filter(row -> row.get("PAYOUT_DATE") != null).toList();
 
-        assertThat(completedPayouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 5);
-        assertThat(completedPayouts).extracting(row -> row.get("AMOUNT")).containsExactly(7_000L, 40_500L, 22_500L);
+        assertThat(completedPayouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 1, 4, 5);
+        assertThat(completedPayouts).extracting(row -> row.get("AMOUNT")).containsExactly(2_500L, 4_500L, 40_500L, 22_500L);
 
         // 열려 있는 정산서 : 회원마다 정확히 1개, 금액은 전부 0
         List<Map<String, Object>> activePayouts = payouts.stream().filter(row -> row.get("PAYOUT_DATE") == null).toList();
@@ -1077,31 +1077,35 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("정산 항목 모으기 잡이 오늘 날짜로 한 번 실행되어 완료되었고, 직접 모은 4건을 뺀 나머지 4건을 처리했다")
+    @DisplayName("정산 잡이 오늘 날짜로 한 번 실행되어 완료되었고, 모으기 스텝은 6건, 집행 스텝은 3건을 처리했다")
     void t61() {
         List<Map<String, Object>> jobExecutions = jdbcTemplate.queryForList("""
                 SELECT JI.JOB_NAME, JE.STATUS, JE.EXIT_CODE, JP.PARAMETER_NAME, JP.PARAMETER_VALUE
                 FROM BATCH_JOB_EXECUTION JE
                 INNER JOIN BATCH_JOB_INSTANCE JI ON JI.JOB_INSTANCE_ID = JE.JOB_INSTANCE_ID
                 INNER JOIN BATCH_JOB_EXECUTION_PARAMS JP ON JP.JOB_EXECUTION_ID = JE.JOB_EXECUTION_ID
-                WHERE JI.JOB_NAME = 'payoutCollectItemsJob'
                 """);
 
         assertThat(jobExecutions).hasSize(1);
+        assertThat(jobExecutions.get(0).get("JOB_NAME")).isEqualTo("payoutCollectItemsAndCompletePayoutsJob");
         assertThat(jobExecutions.get(0).get("STATUS")).isEqualTo("COMPLETED");
         assertThat(jobExecutions.get(0).get("EXIT_CODE")).isEqualTo("COMPLETED");
         assertThat(jobExecutions.get(0).get("PARAMETER_NAME")).isEqualTo("runDate");
         assertThat(jobExecutions.get(0).get("PARAMETER_VALUE")).isEqualTo(java.time.LocalDate.now().toString());
 
-        Map<String, Object> stepExecution = jdbcTemplate.queryForMap(
-                "SELECT STATUS, WRITE_COUNT, COMMIT_COUNT FROM BATCH_STEP_EXECUTION WHERE STEP_NAME = 'payoutCollectItemsStep'"
+        // 스텝은 모으기 -> 집행 순서로 실행된다.
+        List<Map<String, Object>> stepExecutions = jdbcTemplate.queryForList(
+                "SELECT STEP_NAME, STATUS, WRITE_COUNT, COMMIT_COUNT FROM BATCH_STEP_EXECUTION ORDER BY STEP_EXECUTION_ID"
         );
 
-        assertThat(stepExecution.get("STATUS")).isEqualTo("COMPLETED");
-        // 8건 중 4건은 초기 데이터 코드가 직접 모았고, 배치는 남은 4건만 처리했다.
-        assertThat(((Number) stepExecution.get("WRITE_COUNT")).intValue()).isEqualTo(4);
-        // 4건을 처리한 호출 1번 + 0건이라 끝낸 호출 1번
-        assertThat(((Number) stepExecution.get("COMMIT_COUNT")).intValue()).isEqualTo(2);
+        assertThat(stepExecutions).extracting(row -> row.get("STEP_NAME"))
+                .containsExactly("payoutCollectItemsStep", "payoutCompletePayouts");
+        assertThat(stepExecutions).extracting(row -> row.get("STATUS")).containsExactly("COMPLETED", "COMPLETED");
+        // 모으기 : 8건 중 2건은 직접 모았고 배치는 남은 6건(정산 항목 수)을 처리했다.
+        // 집행 : 1건은 직접 집행했고 배치는 3건(정산서 수)을 처리했다.
+        assertThat(stepExecutions).extracting(row -> ((Number) row.get("WRITE_COUNT")).intValue()).containsExactly(6, 3);
+        // 각 스텝은 처리한 호출 1번 + 0건이라 끝낸 호출 1번
+        assertThat(stepExecutions).extracting(row -> ((Number) row.get("COMMIT_COUNT")).intValue()).containsExactly(2, 2);
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
     }
@@ -1109,15 +1113,16 @@ class BackApplicationTests {
     @Test
     @DisplayName("같은 날 잡을 다시 실행하면 이미 완료된 잡이라 실행되지 않는다")
     void t62() {
-        payoutDataInit.runCollectPayoutItemsBatchJob();
+        payoutDataInit.runCollectItemsAndCompletePayoutsBatchJob();
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_JOB_EXECUTION", Integer.class)).isEqualTo(1);
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_STEP_EXECUTION", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_STEP_EXECUTION", Integer.class)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(10);
     }
 
     @Test
-    @DisplayName("정산 집행으로 holding 지갑에서 수령인 지갑으로 돈이 옮겨지고, 지급과 수령 로그가 3쌍 남는다")
+    @DisplayName("정산 집행으로 holding 지갑에서 수령인 지갑으로 돈이 옮겨지고, 지급과 수령 로그가 4쌍 남는다")
     void t63() {
         List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
                 SELECT WALLET_ID, EVENT_TYPE, REL_ID, AMOUNT, BALANCE
@@ -1127,17 +1132,19 @@ class BackApplicationTests {
                 """);
 
         // 정산서 1건마다 지급(holding), 수령(수령인) 순서로 2건씩
+        // 첫 쌍은 직접 집행한 system 2,500. 나머지 세 쌍은 배치가 정산서 id 순(user1, user2, system 의 새 정산서)으로 집행했다.
         assertThat(logs).extracting(row -> row.get("EVENT_TYPE")).containsExactly(
                 "정산지급__상품판매_수수료", "정산수령__상품판매_수수료",
                 "정산지급__상품판매_대금", "정산수령__상품판매_대금",
-                "정산지급__상품판매_대금", "정산수령__상품판매_대금"
+                "정산지급__상품판매_대금", "정산수령__상품판매_대금",
+                "정산지급__상품판매_수수료", "정산수령__상품판매_수수료"
         );
-        assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(2, 1, 2, 4, 2, 5);
+        assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(2, 1, 2, 4, 2, 5, 2, 1);
         assertThat(logs).extracting(row -> row.get("AMOUNT"))
-                .containsExactly(-7_000L, 7_000L, -40_500L, 40_500L, -22_500L, 22_500L);
-        // holding : 70,000 -> 63,000 -> 22,500 -> 0
+                .containsExactly(-2_500L, 2_500L, -40_500L, 40_500L, -22_500L, 22_500L, -4_500L, 4_500L);
+        // holding : 70,000 -> 67,500 -> 27,000 -> 4,500 -> 0 / system : 2,500 -> 7,000
         assertThat(logs).extracting(row -> row.get("BALANCE"))
-                .containsExactly(63_000L, 7_000L, 22_500L, 270_500L, 0L, 172_500L);
+                .containsExactly(67_500L, 2_500L, 27_000L, 270_500L, 4_500L, 172_500L, 0L, 7_000L);
 
         // 로그가 가리키는 정산서는 집행된 정산서이고, 금액과 수령인이 일치한다.
         List<Map<String, Object>> creditLogs = jdbcTemplate.queryForList("""
@@ -1147,7 +1154,7 @@ class BackApplicationTests {
                 WHERE L.REL_TYPE_CODE = 'Payout' AND L.AMOUNT > 0
                 """);
 
-        assertThat(creditLogs).hasSize(3);
+        assertThat(creditLogs).hasSize(4);
         assertThat(creditLogs).allSatisfy(row -> {
             assertThat(row.get("HOLDER_ID")).isEqualTo(row.get("PAYEE_ID"));
             assertThat(row.get("AMOUNT")).isEqualTo(row.get("PAYOUT_AMOUNT"));
@@ -1162,8 +1169,8 @@ class BackApplicationTests {
 
         assertThat(rsData.getResultCode()).isEqualTo("200-1");
         assertThat(rsData.getData()).isZero();
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(9);
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG WHERE REL_TYPE_CODE = 'Payout'", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(10);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG WHERE REL_TYPE_CODE = 'Payout'", Integer.class)).isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isZero();
     }
 }
