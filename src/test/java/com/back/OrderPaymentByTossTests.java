@@ -93,7 +93,7 @@ class OrderPaymentByTossTests {
                 .containsExactly("충전__PG결제_토스페이먼츠", "사용__주문결제", "임시보관__주문결제");
         assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(6, 6, 2);
         assertThat(logs).extracting(row -> row.get("AMOUNT")).containsExactly(25_000L, -25_000L, 25_000L);
-        assertThat(logs).extracting(row -> row.get("BALANCE")).containsExactly(25_000L, 0L, 95_000L);
+        assertThat(logs).extracting(row -> row.get("BALANCE")).containsExactly(25_000L, 0L, 25_000L);
 
         // 결제가 끝난 3번 주문의 품목 2개(8, 9번)에서 정산 후보 4건이 생긴다. 내는 쪽은 구매자 user3(6번)이다.
         List<Map<String, Object>> candidates = jdbcTemplate.queryForList("""

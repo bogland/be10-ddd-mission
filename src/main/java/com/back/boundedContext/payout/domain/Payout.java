@@ -1,6 +1,8 @@
 package com.back.boundedContext.payout.domain;
 
 import com.back.global.jpa.entity.BaseIdAndTime;
+import com.back.shared.payout.dto.PayoutDto;
+import com.back.shared.payout.event.PayoutCompletedEvent;
 import jakarta.persistence.Entity;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
@@ -49,5 +51,27 @@ public class Payout extends BaseIdAndTime {
         this.amount += amount;
 
         return payoutItem;
+    }
+
+    // 집행한다. 집행 시각이 채워지면 닫힌 정산서가 되어 더 이상 항목이 담기지 않는다.
+    // 돈을 옮기는 것은 캐시 모듈의 일이라, 집행되었다는 사실만 알린다.
+    public void completePayout() {
+        this.payoutDate = LocalDateTime.now();
+
+        publishEvent(new PayoutCompletedEvent(toDto()));
+    }
+
+    // 다른 모듈에 넘길 값만 담아 DTO 로 만든다. shared 는 엔티티를 몰라도 된다.
+    public PayoutDto toDto() {
+        return new PayoutDto(
+                getId(),
+                getCreateDate(),
+                getModifyDate(),
+                payee.getId(),
+                payee.getNickname(),
+                payoutDate,
+                amount,
+                payee.isSystem()
+        );
     }
 }

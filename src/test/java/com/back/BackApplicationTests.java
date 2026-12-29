@@ -440,11 +440,14 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("1번 주문 결제 후 user1 지갑은 230,000원, holding 지갑은 70,000원, user2 지갑은 150,000원이다")
+    @DisplayName("결제와 정산이 끝나면 system 7,000원, holding 0원, user1 270,500원, user2 172,500원이고 합계는 450,000원 그대로다")
     void t23() {
         List<Long> balances = jdbcTemplate.queryForList("SELECT BALANCE FROM CASH_WALLET ORDER BY ID", Long.class);
 
-        assertThat(balances).containsExactly(0L, 70_000L, 0L, 230_000L, 150_000L, 0L);
+        // user1 : 300,000 - 70,000(결제) + 40,500(정산) / user2 : 150,000 + 22,500(정산) / holding : 70,000 - 70,000
+        assertThat(balances).containsExactly(7_000L, 0L, 0L, 270_500L, 172_500L, 0L);
+        // 돈은 옮겨졌을 뿐 생기거나 사라지지 않았다.
+        assertThat(balances.stream().mapToLong(Long::longValue).sum()).isEqualTo(450_000L);
     }
 
     @Test
@@ -495,7 +498,7 @@ class BackApplicationTests {
         assertThat(applicationEvents.stream(CashMemberCreatedEvent.class)).isEmpty();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_WALLET", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = ?", Long.class, user1.getId()))
-                .isEqualTo(230_000L);
+                .isEqualTo(270_500L);
     }
 
     @Test
@@ -731,8 +734,8 @@ class BackApplicationTests {
         marketDataInit.makeBasePaidOrders();
 
         assertThat(applicationEvents.stream(MarketOrderPaymentRequestedEvent.class)).isEmpty();
-        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 4", Long.class)).isEqualTo(230_000L);
-        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isEqualTo(70_000L);
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 4", Long.class)).isEqualTo(270_500L);
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isZero();
     }
 
     @Test
@@ -777,7 +780,7 @@ class BackApplicationTests {
                 .andExpect(jsonPath("$.id").value(4))
                 .andExpect(jsonPath("$.holderId").value(4))
                 .andExpect(jsonPath("$.holderName").value("user1"))
-                .andExpect(jsonPath("$.balance").value(230_000));
+                .andExpect(jsonPath("$.balance").value(270_500));
     }
 
     private void assertConfirmPaymentRejected(int orderId, String tossOrderId, long amount, String resultCode) {
@@ -883,21 +886,31 @@ class BackApplicationTests {
         payoutFacade.syncMember(user1.toDto());
 
         assertThat(applicationEvents.stream(PayoutMemberCreatedEvent.class)).isEmpty();
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(9);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_MEMBER", Integer.class)).isEqualTo(6);
     }
 
     @Test
-    @DisplayName("회원마다 집행 전인 정산서가 1개씩 있고, 정산 항목이 담긴 정산서만 금액이 있다")
+    @DisplayName("금액이 모인 정산서 3건은 집행되었고, 회원마다 열려 있는 금액 0 의 정산서가 1개씩 있다")
     void t53() {
         List<Map<String, Object>> payouts = jdbcTemplate.queryForList(
                 "SELECT PAYEE_ID, AMOUNT, PAYOUT_DATE FROM PAYOUT_PAYOUT ORDER BY PAYEE_ID"
         );
 
-        assertThat(payouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 2, 3, 4, 5, 6);
-        assertThat(payouts).allSatisfy(row -> assertThat(row.get("PAYOUT_DATE")).isNull());
-        // system 7,000 / user1 40,500 / user2 22,500. 나머지는 담긴 항목이 없다.
-        assertThat(payouts).extracting(row -> row.get("AMOUNT")).containsExactly(7_000L, 0L, 0L, 40_500L, 22_500L, 0L);
+        // 처음 6건 + 집행된 3명에게 새로 만든 3건
+        assertThat(payouts).hasSize(9);
+
+        // 집행된 정산서 : system 7,000 / user1 40,500 / user2 22,500
+        List<Map<String, Object>> completedPayouts = payouts.stream().filter(row -> row.get("PAYOUT_DATE") != null).toList();
+
+        assertThat(completedPayouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 5);
+        assertThat(completedPayouts).extracting(row -> row.get("AMOUNT")).containsExactly(7_000L, 40_500L, 22_500L);
+
+        // 열려 있는 정산서 : 회원마다 정확히 1개, 금액은 전부 0
+        List<Map<String, Object>> activePayouts = payouts.stream().filter(row -> row.get("PAYOUT_DATE") == null).toList();
+
+        assertThat(activePayouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(activePayouts).allSatisfy(row -> assertThat(row.get("AMOUNT")).isEqualTo(0L));
     }
 
     @Test
@@ -971,8 +984,6 @@ class BackApplicationTests {
 
         assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT_CANDIDATE_ITEM", Long.class)).isEqualTo(70_000L);
 
-        // 후보를 만들고 정산서에 담는 것만으로는 돈이 움직이지 않는다.
-        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isEqualTo(70_000L);
     }
 
     @Test
@@ -1103,5 +1114,56 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_JOB_EXECUTION", Integer.class)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_STEP_EXECUTION", Integer.class)).isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("정산 집행으로 holding 지갑에서 수령인 지갑으로 돈이 옮겨지고, 지급과 수령 로그가 3쌍 남는다")
+    void t63() {
+        List<Map<String, Object>> logs = jdbcTemplate.queryForList("""
+                SELECT WALLET_ID, EVENT_TYPE, REL_ID, AMOUNT, BALANCE
+                FROM CASH_CASH_LOG
+                WHERE REL_TYPE_CODE = 'Payout'
+                ORDER BY ID
+                """);
+
+        // 정산서 1건마다 지급(holding), 수령(수령인) 순서로 2건씩
+        assertThat(logs).extracting(row -> row.get("EVENT_TYPE")).containsExactly(
+                "정산지급__상품판매_수수료", "정산수령__상품판매_수수료",
+                "정산지급__상품판매_대금", "정산수령__상품판매_대금",
+                "정산지급__상품판매_대금", "정산수령__상품판매_대금"
+        );
+        assertThat(logs).extracting(row -> row.get("WALLET_ID")).containsExactly(2, 1, 2, 4, 2, 5);
+        assertThat(logs).extracting(row -> row.get("AMOUNT"))
+                .containsExactly(-7_000L, 7_000L, -40_500L, 40_500L, -22_500L, 22_500L);
+        // holding : 70,000 -> 63,000 -> 22,500 -> 0
+        assertThat(logs).extracting(row -> row.get("BALANCE"))
+                .containsExactly(63_000L, 7_000L, 22_500L, 270_500L, 0L, 172_500L);
+
+        // 로그가 가리키는 정산서는 집행된 정산서이고, 금액과 수령인이 일치한다.
+        List<Map<String, Object>> creditLogs = jdbcTemplate.queryForList("""
+                SELECT L.HOLDER_ID, L.AMOUNT, P.PAYEE_ID, P.AMOUNT AS PAYOUT_AMOUNT, P.PAYOUT_DATE
+                FROM CASH_CASH_LOG L
+                INNER JOIN PAYOUT_PAYOUT P ON P.ID = L.REL_ID
+                WHERE L.REL_TYPE_CODE = 'Payout' AND L.AMOUNT > 0
+                """);
+
+        assertThat(creditLogs).hasSize(3);
+        assertThat(creditLogs).allSatisfy(row -> {
+            assertThat(row.get("HOLDER_ID")).isEqualTo(row.get("PAYEE_ID"));
+            assertThat(row.get("AMOUNT")).isEqualTo(row.get("PAYOUT_AMOUNT"));
+            assertThat(row.get("PAYOUT_DATE")).isNotNull();
+        });
+    }
+
+    @Test
+    @DisplayName("집행할 정산서가 없으면 0건이고 돈이 다시 움직이지 않는다")
+    void t64() {
+        RsData<Integer> rsData = payoutFacade.completePayoutsMore(10);
+
+        assertThat(rsData.getResultCode()).isEqualTo("200-1");
+        assertThat(rsData.getData()).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(9);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM CASH_CASH_LOG WHERE REL_TYPE_CODE = 'Payout'", Integer.class)).isEqualTo(6);
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isZero();
     }
 }

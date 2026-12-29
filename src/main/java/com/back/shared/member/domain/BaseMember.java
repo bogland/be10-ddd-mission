@@ -28,4 +28,9 @@ public abstract class BaseMember extends BaseEntity {
         this.nickname = nickname;
         this.activityScore = activityScore;
     }
+
+    // 수수료를 받는 시스템 회원인지
+    public boolean isSystem() {
+        return "system".equals(username);
+    }
 }
