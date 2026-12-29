@@ -91,6 +91,19 @@ class OrderPaymentByTossTests {
         assertThat(logs).extracting(row -> row.get("AMOUNT")).containsExactly(25_000L, -25_000L, 25_000L);
         assertThat(logs).extracting(row -> row.get("BALANCE")).containsExactly(25_000L, 0L, 95_000L);
 
+        // 결제가 끝난 3번 주문의 품목 2개(8, 9번)에서 정산 후보 4건이 생긴다. 내는 쪽은 구매자 user3(6번)이다.
+        List<Map<String, Object>> candidates = jdbcTemplate.queryForList("""
+                SELECT REL_ID, PAYER_ID, PAYEE_ID, AMOUNT
+                FROM PAYOUT_PAYOUT_CANDIDATE_ITEM
+                WHERE REL_TYPE_CODE = 'OrderItem' AND REL_ID IN (8, 9)
+                ORDER BY ID
+                """);
+
+        assertThat(candidates).extracting(row -> row.get("REL_ID")).containsExactly(8, 8, 9, 9);
+        assertThat(candidates).extracting(row -> row.get("PAYER_ID")).containsExactly(6, 6, 6, 6);
+        assertThat(candidates).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 1, 4);
+        assertThat(candidates).extracting(row -> row.get("AMOUNT")).containsExactly(1_000L, 9_000L, 1_500L, 13_500L);
+
         // 같은 주문을 다시 결제하면 거절되고, 토스 승인은 추가로 호출되지 않는다.
         assertThatThrownBy(() -> mockMvc.perform(post("/api/v1/market/orders/3/payment/confirm/by/tossPayments")
                 .contentType(MediaType.APPLICATION_JSON)

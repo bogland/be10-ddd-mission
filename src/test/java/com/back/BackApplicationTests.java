@@ -267,7 +267,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "PAYOUT_MEMBER", "PAYOUT_PAYOUT", "PAYOUT_PAYOUT_ITEM", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "PAYOUT_MEMBER", "PAYOUT_PAYOUT", "PAYOUT_PAYOUT_CANDIDATE_ITEM", "PAYOUT_PAYOUT_ITEM", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -373,6 +373,9 @@ class BackApplicationTests {
                 "MARKET_ORDER_ITEM -> MARKET_PRODUCT",
                 "MARKET_PRODUCT -> MARKET_MEMBER",
                 "PAYOUT_PAYOUT -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_CANDIDATE_ITEM -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_CANDIDATE_ITEM -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_CANDIDATE_ITEM -> PAYOUT_PAYOUT_ITEM",
                 "PAYOUT_PAYOUT_ITEM -> PAYOUT_MEMBER",
                 "PAYOUT_PAYOUT_ITEM -> PAYOUT_MEMBER",
                 "PAYOUT_PAYOUT_ITEM -> PAYOUT_PAYOUT",
@@ -839,6 +842,9 @@ class BackApplicationTests {
 
             assertThat(post.toDto().getModelTypeCode()).isEqualTo(post.getModelTypeCode()).isEqualTo("Post");
             assertThat(order.toDto().getModelTypeCode()).isEqualTo(order.getModelTypeCode()).isEqualTo("Order");
+
+            var orderItem = order.getItems().get(0);
+            assertThat(orderItem.toDto().getModelTypeCode()).isEqualTo(orderItem.getModelTypeCode()).isEqualTo("OrderItem");
         });
     }
 
@@ -900,6 +906,8 @@ class BackApplicationTests {
                 .andExpect(jsonPath("$[0].productId").value(1))
                 .andExpect(jsonPath("$[0].salePrice").value(10_000))
                 .andExpect(jsonPath("$[0].payoutRate").value(90.0))
+                .andExpect(jsonPath("$[0].payoutFee").value(1_000))
+                .andExpect(jsonPath("$[0].salePriceWithoutFee").value(9_000))
                 // 4번째 상품은 user2(5번)가 판매자다. 한 주문 안에 판매자가 여러 명이다.
                 .andExpect(jsonPath("$[3].id").value(4))
                 .andExpect(jsonPath("$[3].buyerId").value(4))
@@ -915,10 +923,55 @@ class BackApplicationTests {
         assertThat(items).extracting(OrderItemDto::getId).containsExactly(1, 2, 3, 4);
         assertThat(items).extracting(OrderItemDto::getSellerId).containsExactly(4, 4, 4, 5);
         assertThat(items).extracting(OrderItemDto::getSalePrice).containsExactly(10_000L, 15_000L, 20_000L, 25_000L);
+        assertThat(items).extracting(OrderItemDto::getPayoutFee).containsExactly(1_000L, 1_500L, 2_000L, 2_500L);
+        assertThat(items).extracting(OrderItemDto::getSalePriceWithoutFee).containsExactly(9_000L, 13_500L, 18_000L, 22_500L);
         assertThat(items).allSatisfy(item -> {
             assertThat(item.getOrderId()).isEqualTo(1);
             assertThat(item.getBuyerId()).isEqualTo(4);
             assertThat(item.getPayoutRate()).isEqualTo(90.0);
         });
+    }
+
+    @Test
+    @DisplayName("결제된 1번 주문의 품목 4개에서 정산 후보 8건이 생기고, 합계는 결제 금액 70,000원과 같다")
+    void t56() {
+        List<Map<String, Object>> candidates = jdbcTemplate.queryForList("""
+                SELECT EVENT_TYPE, REL_TYPE_CODE, REL_ID, PAYER_ID, PAYEE_ID, AMOUNT, PAYMENT_DATE, PAYOUT_ITEM_ID
+                FROM PAYOUT_PAYOUT_CANDIDATE_ITEM
+                ORDER BY ID
+                """);
+
+        assertThat(candidates).hasSize(8);
+
+        // 품목 1개마다 수수료, 판매 대금 순서로 2건씩
+        assertThat(candidates).extracting(row -> row.get("EVENT_TYPE")).containsExactly(
+                "정산__상품판매_수수료", "정산__상품판매_대금",
+                "정산__상품판매_수수료", "정산__상품판매_대금",
+                "정산__상품판매_수수료", "정산__상품판매_대금",
+                "정산__상품판매_수수료", "정산__상품판매_대금"
+        );
+        assertThat(candidates).extracting(row -> row.get("REL_ID")).containsExactly(1, 1, 2, 2, 3, 3, 4, 4);
+        assertThat(candidates).extracting(row -> row.get("AMOUNT"))
+                .containsExactly(1_000L, 9_000L, 1_500L, 13_500L, 2_000L, 18_000L, 2_500L, 22_500L);
+        // 수수료는 system(1번), 판매 대금은 판매자(user1 = 4번, user2 = 5번)가 받는다.
+        assertThat(candidates).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 1, 4, 1, 4, 1, 5);
+
+        Object orderPaymentDate = jdbcTemplate.queryForMap("SELECT PAYMENT_DATE FROM MARKET_ORDER WHERE ID = 1").get("PAYMENT_DATE");
+
+        assertThat(candidates).allSatisfy(row -> {
+            assertThat(row.get("REL_TYPE_CODE")).isEqualTo("OrderItem");
+            // 내는 쪽은 구매자(user1 = 4번)
+            assertThat(row.get("PAYER_ID")).isEqualTo(4);
+            assertThat(row.get("PAYMENT_DATE")).isEqualTo(orderPaymentDate);
+            // 아직 정산서에 담기지 않았다.
+            assertThat(row.get("PAYOUT_ITEM_ID")).isNull();
+        });
+
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT_CANDIDATE_ITEM", Long.class)).isEqualTo(70_000L);
+
+        // 후보를 만드는 것만으로는 돈이 움직이지 않는다.
+        assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isEqualTo(70_000L);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT", Long.class)).isZero();
     }
 }

@@ -52,7 +52,18 @@ public class OrderItem extends BaseIdAndTime {
                 productName,
                 price,
                 salePrice,
-                payoutRate
+                payoutRate,
+                getPayoutFee(),
+                getSalePriceWithoutFee()
         );
+    }
+
+    // 계산식은 MarketPolicy 에 있다. 주문 당시에 저장해 둔 정산 비율을 쓴다.
+    public long getPayoutFee() {
+        return MarketPolicy.calculatePayoutFee(salePrice, payoutRate);
+    }
+
+    public long getSalePriceWithoutFee() {
+        return MarketPolicy.calculateSalePriceWithoutFee(salePrice, payoutRate);
     }
 }
