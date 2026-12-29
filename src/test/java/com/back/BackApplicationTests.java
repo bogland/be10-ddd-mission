@@ -27,6 +27,7 @@ import com.back.shared.market.out.MarketApiClient;
 import com.back.boundedContext.payout.app.PayoutFacade;
 import com.back.shared.payout.event.PayoutMemberCreatedEvent;
 import com.back.boundedContext.payout.domain.PayoutPolicy;
+import com.back.boundedContext.payout.in.PayoutDataInit;
 import com.back.boundedContext.market.in.MarketDataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
@@ -95,6 +96,8 @@ class BackApplicationTests {
     private MarketApiClient marketApiClient;
     @Autowired
     private PayoutFacade payoutFacade;
+    @Autowired
+    private PayoutDataInit payoutDataInit;
     @Autowired
     private TransactionTemplate transactionTemplate;
     @Autowired
@@ -1034,7 +1037,7 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("스프링 배치의 실행 기록 테이블이 만들어져 있고, 아직 실행한 잡이 없어 비어 있다")
+    @DisplayName("스프링 배치의 실행 기록 테이블 6개가 만들어져 있다")
     void t59() {
         List<String> batchTableNames = jdbcTemplate.queryForList(
                 "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME LIKE 'BATCH\\_%' ORDER BY TABLE_NAME",
@@ -1049,10 +1052,6 @@ class BackApplicationTests {
                 "BATCH_STEP_EXECUTION",
                 "BATCH_STEP_EXECUTION_CONTEXT"
         );
-
-        batchTableNames.forEach(tableName ->
-                assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + tableName, Integer.class)).isZero()
-        );
     }
 
     @Test
@@ -1064,5 +1063,45 @@ class BackApplicationTests {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME LIKE 'BATCH\\_%'", Integer.class
         )).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("정산 항목 모으기 잡이 오늘 날짜로 한 번 실행되어 완료되었고, 직접 모은 4건을 뺀 나머지 4건을 처리했다")
+    void t61() {
+        List<Map<String, Object>> jobExecutions = jdbcTemplate.queryForList("""
+                SELECT JI.JOB_NAME, JE.STATUS, JE.EXIT_CODE, JP.PARAMETER_NAME, JP.PARAMETER_VALUE
+                FROM BATCH_JOB_EXECUTION JE
+                INNER JOIN BATCH_JOB_INSTANCE JI ON JI.JOB_INSTANCE_ID = JE.JOB_INSTANCE_ID
+                INNER JOIN BATCH_JOB_EXECUTION_PARAMS JP ON JP.JOB_EXECUTION_ID = JE.JOB_EXECUTION_ID
+                WHERE JI.JOB_NAME = 'payoutCollectItemsJob'
+                """);
+
+        assertThat(jobExecutions).hasSize(1);
+        assertThat(jobExecutions.get(0).get("STATUS")).isEqualTo("COMPLETED");
+        assertThat(jobExecutions.get(0).get("EXIT_CODE")).isEqualTo("COMPLETED");
+        assertThat(jobExecutions.get(0).get("PARAMETER_NAME")).isEqualTo("runDate");
+        assertThat(jobExecutions.get(0).get("PARAMETER_VALUE")).isEqualTo(java.time.LocalDate.now().toString());
+
+        Map<String, Object> stepExecution = jdbcTemplate.queryForMap(
+                "SELECT STATUS, WRITE_COUNT, COMMIT_COUNT FROM BATCH_STEP_EXECUTION WHERE STEP_NAME = 'payoutCollectItemsStep'"
+        );
+
+        assertThat(stepExecution.get("STATUS")).isEqualTo("COMPLETED");
+        // 8건 중 4건은 초기 데이터 코드가 직접 모았고, 배치는 남은 4건만 처리했다.
+        assertThat(((Number) stepExecution.get("WRITE_COUNT")).intValue()).isEqualTo(4);
+        // 4건을 처리한 호출 1번 + 0건이라 끝낸 호출 1번
+        assertThat(((Number) stepExecution.get("COMMIT_COUNT")).intValue()).isEqualTo(2);
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
+    }
+
+    @Test
+    @DisplayName("같은 날 잡을 다시 실행하면 이미 완료된 잡이라 실행되지 않는다")
+    void t62() {
+        payoutDataInit.runCollectPayoutItemsBatchJob();
+
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_JOB_EXECUTION", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM BATCH_STEP_EXECUTION", Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
     }
 }

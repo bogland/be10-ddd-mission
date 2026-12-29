@@ -4,6 +4,14 @@ import com.back.boundedContext.payout.app.PayoutFacade;
 import com.back.boundedContext.payout.domain.PayoutPolicy;
 import com.back.standard.ut.Util;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.batch.core.job.Job;
+import org.springframework.batch.core.job.parameters.InvalidJobParametersException;
+import org.springframework.batch.core.job.parameters.JobParameters;
+import org.springframework.batch.core.job.parameters.JobParametersBuilder;
+import org.springframework.batch.core.launch.JobExecutionAlreadyRunningException;
+import org.springframework.batch.core.launch.JobInstanceAlreadyCompleteException;
+import org.springframework.batch.core.launch.JobOperator;
+import org.springframework.batch.core.launch.JobRestartException;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,7 +19,9 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.annotation.Order;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 
 // 정산 모듈의 초기 데이터
 @Configuration
@@ -20,10 +30,14 @@ public class PayoutDataInit {
     // 같은 클래스 안에서 직접 호출하면 @Transactional 이 적용되지 않으므로, 프록시(self)를 거쳐 호출한다.
     private final PayoutDataInit self;
     private final PayoutFacade payoutFacade;
+    private final JobOperator jobOperator;
+    private final Job payoutCollectItemsJob;
 
-    public PayoutDataInit(@Lazy PayoutDataInit self, PayoutFacade payoutFacade) {
+    public PayoutDataInit(@Lazy PayoutDataInit self, PayoutFacade payoutFacade, JobOperator jobOperator, Job payoutCollectItemsJob) {
         this.self = self;
         this.payoutFacade = payoutFacade;
+        this.jobOperator = jobOperator;
+        this.payoutCollectItemsJob = payoutCollectItemsJob;
     }
 
     // 마켓 초기화(@Order(3)) 뒤에 실행된다. 1번 주문이 결제되어 정산 후보가 만들어져 있어야 한다.
@@ -33,6 +47,7 @@ public class PayoutDataInit {
         return _ -> {
             self.forceMakePayoutReadyCandidatesItems();
             self.collectPayoutItemsMore();
+            self.runCollectPayoutItemsBatchJob();
         };
     }
 
@@ -49,11 +64,30 @@ public class PayoutDataInit {
         );
     }
 
-    // 4건, 2건, 2건으로 나눠서 모은다. 나눠 불러도 빠짐없이, 겹치지 않게 처리되는지 보려는 것이다.
+    // 8건 중 4건만 직접 모은다. 나머지 4건은 아래 배치 잡이 처리한다.
     @Transactional
     public void collectPayoutItemsMore() {
         payoutFacade.collectPayoutItemsMore(4);
-        payoutFacade.collectPayoutItemsMore(2);
-        payoutFacade.collectPayoutItemsMore(2);
+    }
+
+    // 트랜잭션을 걸지 않는다. 배치가 스텝마다 자기 트랜잭션을 관리한다.
+    public void runCollectPayoutItemsBatchJob() {
+        // 같은 잡을 같은 파라미터로 이미 성공시켰으면 스프링 배치가 다시 실행하지 않는다.
+        // 오늘 날짜를 넘기므로 하루에 한 번만 실행된다.
+        JobParameters jobParameters = new JobParametersBuilder()
+                .addString("runDate", LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE))
+                .toJobParameters();
+
+        try {
+            jobOperator.start(payoutCollectItemsJob, jobParameters);
+        } catch (JobInstanceAlreadyCompleteException e) {
+            log.error("Job instance already complete", e);
+        } catch (JobExecutionAlreadyRunningException e) {
+            log.error("Job execution already running", e);
+        } catch (InvalidJobParametersException e) {
+            log.error("Invalid job parameters", e);
+        } catch (JobRestartException e) {
+            log.error("job restart exception", e);
+        }
     }
 }
