@@ -26,6 +26,7 @@ import com.back.shared.market.dto.OrderItemDto;
 import com.back.shared.market.out.MarketApiClient;
 import com.back.boundedContext.payout.app.PayoutFacade;
 import com.back.shared.payout.event.PayoutMemberCreatedEvent;
+import com.back.boundedContext.payout.domain.PayoutPolicy;
 import com.back.boundedContext.market.in.MarketDataInit;
 import com.back.boundedContext.member.out.MemberRepository;
 import com.back.boundedContext.post.out.PostRepository;
@@ -879,18 +880,16 @@ class BackApplicationTests {
     }
 
     @Test
-    @DisplayName("회원마다 금액 0, 집행 전인 정산서가 1개씩 있고 정산 항목은 비어 있다")
+    @DisplayName("회원마다 집행 전인 정산서가 1개씩 있고, 정산 항목이 담긴 정산서만 금액이 있다")
     void t53() {
         List<Map<String, Object>> payouts = jdbcTemplate.queryForList(
                 "SELECT PAYEE_ID, AMOUNT, PAYOUT_DATE FROM PAYOUT_PAYOUT ORDER BY PAYEE_ID"
         );
 
         assertThat(payouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 2, 3, 4, 5, 6);
-        assertThat(payouts).allSatisfy(row -> {
-            assertThat(row.get("AMOUNT")).isEqualTo(0L);
-            assertThat(row.get("PAYOUT_DATE")).isNull();
-        });
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isZero();
+        assertThat(payouts).allSatisfy(row -> assertThat(row.get("PAYOUT_DATE")).isNull());
+        // system 7,000 / user1 40,500 / user2 22,500. 나머지는 담긴 항목이 없다.
+        assertThat(payouts).extracting(row -> row.get("AMOUNT")).containsExactly(7_000L, 0L, 0L, 40_500L, 22_500L, 0L);
     }
 
     @Test
@@ -936,7 +935,7 @@ class BackApplicationTests {
     @DisplayName("결제된 1번 주문의 품목 4개에서 정산 후보 8건이 생기고, 합계는 결제 금액 70,000원과 같다")
     void t56() {
         List<Map<String, Object>> candidates = jdbcTemplate.queryForList("""
-                SELECT EVENT_TYPE, REL_TYPE_CODE, REL_ID, PAYER_ID, PAYEE_ID, AMOUNT, PAYMENT_DATE, PAYOUT_ITEM_ID
+                SELECT EVENT_TYPE, REL_TYPE_CODE, REL_ID, PAYER_ID, PAYEE_ID, AMOUNT
                 FROM PAYOUT_PAYOUT_CANDIDATE_ITEM
                 ORDER BY ID
                 """);
@@ -956,22 +955,76 @@ class BackApplicationTests {
         // 수수료는 system(1번), 판매 대금은 판매자(user1 = 4번, user2 = 5번)가 받는다.
         assertThat(candidates).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 1, 4, 1, 4, 1, 5);
 
-        Object orderPaymentDate = jdbcTemplate.queryForMap("SELECT PAYMENT_DATE FROM MARKET_ORDER WHERE ID = 1").get("PAYMENT_DATE");
-
         assertThat(candidates).allSatisfy(row -> {
             assertThat(row.get("REL_TYPE_CODE")).isEqualTo("OrderItem");
             // 내는 쪽은 구매자(user1 = 4번)
             assertThat(row.get("PAYER_ID")).isEqualTo(4);
-            assertThat(row.get("PAYMENT_DATE")).isEqualTo(orderPaymentDate);
-            // 아직 정산서에 담기지 않았다.
-            assertThat(row.get("PAYOUT_ITEM_ID")).isNull();
         });
 
         assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT_CANDIDATE_ITEM", Long.class)).isEqualTo(70_000L);
 
-        // 후보를 만드는 것만으로는 돈이 움직이지 않는다.
+        // 후보를 만들고 정산서에 담는 것만으로는 돈이 움직이지 않는다.
         assertThat(jdbcTemplate.queryForObject("SELECT BALANCE FROM CASH_WALLET WHERE ID = 2", Long.class)).isEqualTo(70_000L);
-        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isZero();
-        assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT", Long.class)).isZero();
+    }
+
+    @Test
+    @DisplayName("대기 기간이 지난 후보 8건이 수령인별 정산서에 담기고, 후보에는 만들어진 정산 항목이 연결된다")
+    void t57() {
+        assertThat(PayoutPolicy.PAYOUT_READY_WAITING_DAYS).isEqualTo(14);
+
+        // 후보와 정산 항목을 이어서 본다. 종류, 관련 대상, 결제 시각, 내는 쪽, 받는 쪽, 금액이 그대로 옮겨져야 한다.
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+                SELECT C.ID AS CANDIDATE_ID, I.ID AS ITEM_ID, P.PAYEE_ID AS PAYOUT_PAYEE_ID,
+                       C.PAYEE_ID AS C_PAYEE_ID, I.PAYEE_ID AS I_PAYEE_ID,
+                       C.PAYER_ID AS C_PAYER_ID, I.PAYER_ID AS I_PAYER_ID,
+                       C.EVENT_TYPE AS C_EVENT_TYPE, I.EVENT_TYPE AS I_EVENT_TYPE,
+                       C.REL_TYPE_CODE AS C_REL_TYPE_CODE, I.REL_TYPE_CODE AS I_REL_TYPE_CODE,
+                       C.REL_ID AS C_REL_ID, I.REL_ID AS I_REL_ID,
+                       C.PAYMENT_DATE AS C_PAYMENT_DATE, I.PAYMENT_DATE AS I_PAYMENT_DATE,
+                       C.AMOUNT AS C_AMOUNT, I.AMOUNT AS I_AMOUNT
+                FROM PAYOUT_PAYOUT_CANDIDATE_ITEM C
+                INNER JOIN PAYOUT_PAYOUT_ITEM I ON I.ID = C.PAYOUT_ITEM_ID
+                INNER JOIN PAYOUT_PAYOUT P ON P.ID = I.PAYOUT_ID
+                ORDER BY C.ID
+                """);
+
+        // 8건 모두 연결되어 있고, 정산 항목은 서로 다르다. (같은 후보가 두 번 담기지 않았다)
+        assertThat(rows).hasSize(8);
+        assertThat(rows).extracting(row -> row.get("ITEM_ID")).doesNotHaveDuplicates();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_CANDIDATE_ITEM WHERE PAYOUT_ITEM_ID IS NULL", Integer.class)).isZero();
+
+        assertThat(rows).allSatisfy(row -> {
+            // 받는 사람의 정산서에 담겼다.
+            assertThat(row.get("PAYOUT_PAYEE_ID")).isEqualTo(row.get("C_PAYEE_ID"));
+            assertThat(row.get("I_PAYEE_ID")).isEqualTo(row.get("C_PAYEE_ID"));
+            assertThat(row.get("I_PAYER_ID")).isEqualTo(row.get("C_PAYER_ID"));
+            assertThat(row.get("I_EVENT_TYPE")).isEqualTo(row.get("C_EVENT_TYPE"));
+            assertThat(row.get("I_REL_TYPE_CODE")).isEqualTo(row.get("C_REL_TYPE_CODE"));
+            assertThat(row.get("I_REL_ID")).isEqualTo(row.get("C_REL_ID"));
+            assertThat(row.get("I_PAYMENT_DATE")).isEqualTo(row.get("C_PAYMENT_DATE"));
+            assertThat(row.get("I_AMOUNT")).isEqualTo(row.get("C_AMOUNT"));
+        });
+
+        // 정산서의 합계는 담긴 항목의 합과 같다.
+        Integer mismatchCount = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*)
+                FROM PAYOUT_PAYOUT P
+                WHERE P.AMOUNT <> (SELECT COALESCE(SUM(I.AMOUNT), 0) FROM PAYOUT_PAYOUT_ITEM I WHERE I.PAYOUT_ID = P.ID)
+                """, Integer.class);
+
+        assertThat(mismatchCount).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT", Long.class)).isEqualTo(70_000L);
+    }
+
+    @Test
+    @DisplayName("모든 후보를 처리한 뒤 다시 모으면 0건이고 아무것도 바뀌지 않는다")
+    void t58() {
+        RsData<Integer> rsData = payoutFacade.collectPayoutItemsMore(10);
+
+        assertThat(rsData.getResultCode()).isEqualTo("200-1");
+        assertThat(rsData.getData()).isZero();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
+        assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT", Long.class)).isEqualTo(70_000L);
     }
 }

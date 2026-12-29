@@ -1,7 +1,9 @@
 package com.back;
 
 import com.back.TestApiClientConfig.FakeTossPaymentsService;
+import com.back.boundedContext.payout.app.PayoutFacade;
 import com.back.global.exception.DomainException;
+import com.back.global.rsData.RsData;
 import com.back.shared.market.event.MarketOrderPaymentCompletedEvent;
 import com.back.shared.market.out.TossPaymentsService.TossPaymentsConfirmRequest;
 import org.junit.jupiter.api.DisplayName;
@@ -41,6 +43,8 @@ class OrderPaymentByTossTests {
     private FakeTossPaymentsService tossPaymentsService;
     @Autowired
     private ApplicationEvents applicationEvents;
+    @Autowired
+    private PayoutFacade payoutFacade;
 
     @Test
     @DisplayName("PG 결제 금액으로 지갑을 충전한 뒤 주문 결제가 완료되고, 같은 주문을 다시 결제하면 400-3 이다")
@@ -103,6 +107,16 @@ class OrderPaymentByTossTests {
         assertThat(candidates).extracting(row -> row.get("PAYER_ID")).containsExactly(6, 6, 6, 6);
         assertThat(candidates).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 4, 1, 4);
         assertThat(candidates).extracting(row -> row.get("AMOUNT")).containsExactly(1_000L, 9_000L, 1_500L, 13_500L);
+
+        // 방금 결제한 주문은 대기 기간(14일)이 지나지 않았으므로 정산서에 담기지 않는다.
+        RsData<Integer> collectRsData = payoutFacade.collectPayoutItemsMore(10);
+
+        assertThat(collectRsData.getResultCode()).isEqualTo("200-1");
+        assertThat(collectRsData.getData()).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM PAYOUT_PAYOUT_CANDIDATE_ITEM WHERE REL_ID IN (8, 9) AND PAYOUT_ITEM_ID IS NULL", Integer.class
+        )).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
 
         // 같은 주문을 다시 결제하면 거절되고, 토스 승인은 추가로 호출되지 않는다.
         assertThatThrownBy(() -> mockMvc.perform(post("/api/v1/market/orders/3/payment/confirm/by/tossPayments")

@@ -33,6 +33,9 @@ custom:
     internalBackUrl: http://localhost:${server.port:8080}
     # 결제 금액을 임시 보관하는 holding 회원의 id
     holdingMemberId: 2
+  payout:
+    # 결제 후 이 기간(일)이 지나야 정산 대상이 된다.
+    readyWaitingDays: 14
   member:
     password:
       # 비밀번호 변경 주기(일)

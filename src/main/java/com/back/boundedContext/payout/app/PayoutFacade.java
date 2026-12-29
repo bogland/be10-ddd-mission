@@ -1,12 +1,16 @@
 package com.back.boundedContext.payout.app;
 
 import com.back.boundedContext.payout.domain.Payout;
+import com.back.boundedContext.payout.domain.PayoutCandidateItem;
+import com.back.global.rsData.RsData;
 import com.back.shared.market.dto.OrderDto;
 import com.back.shared.member.dto.MemberDto;
 import com.back.shared.payout.dto.PayoutMemberDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 // 정산 모듈의 창구. 트랜잭션을 걸고 UseCase 에 일을 넘긴다.
 @Service
@@ -15,6 +19,8 @@ public class PayoutFacade {
     private final PayoutSyncMemberUseCase payoutSyncMemberUseCase;
     private final PayoutCreatePayoutUseCase payoutCreatePayoutUseCase;
     private final PayoutAddPayoutCandidateItemsUseCase payoutAddPayoutCandidateItemsUseCase;
+    private final PayoutCollectPayoutItemsMoreUseCase payoutCollectPayoutItemsMoreUseCase;
+    private final PayoutSupport payoutSupport;
 
     @Transactional
     public void syncMember(MemberDto member) {
@@ -29,5 +35,15 @@ public class PayoutFacade {
     @Transactional
     public void addPayoutCandidateItems(OrderDto order) {
         payoutAddPayoutCandidateItemsUseCase.addPayoutCandidateItems(order);
+    }
+
+    @Transactional
+    public RsData<Integer> collectPayoutItemsMore(int limit) {
+        return payoutCollectPayoutItemsMoreUseCase.collectPayoutItemsMore(limit);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PayoutCandidateItem> findPayoutCandidateItems() {
+        return payoutSupport.findPayoutCandidateItems();
     }
 }
