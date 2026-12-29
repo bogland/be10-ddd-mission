@@ -40,6 +40,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.DataSourceInitializer;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
@@ -52,6 +53,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -99,6 +101,8 @@ class BackApplicationTests {
     private TestApiClientConfig.FakeTossPaymentsService tossPaymentsService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private DataSourceInitializer notProdDataSourceInitializer;
     @Autowired
     private ApplicationEvents applicationEvents;
 
@@ -264,7 +268,7 @@ class BackApplicationTests {
     @DisplayName("테이블 이름에 모듈 접두어가 붙는다")
     void t12() {
         List<String> tableNames = jdbcTemplate.queryForList(
-                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' ORDER BY TABLE_NAME",
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME NOT LIKE 'BATCH\\_%' ORDER BY TABLE_NAME",
                 String.class
         );
 
@@ -359,6 +363,7 @@ class BackApplicationTests {
                 FROM INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS RC
                 INNER JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS TC ON TC.CONSTRAINT_NAME = RC.CONSTRAINT_NAME
                 INNER JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS UTC ON UTC.CONSTRAINT_NAME = RC.UNIQUE_CONSTRAINT_NAME
+                WHERE TC.TABLE_NAME NOT LIKE 'BATCH\\_%'
                 ORDER BY 1
                 """, String.class);
 
@@ -1026,5 +1031,38 @@ class BackApplicationTests {
         assertThat(rsData.getData()).isZero();
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isEqualTo(8);
         assertThat(jdbcTemplate.queryForObject("SELECT SUM(AMOUNT) FROM PAYOUT_PAYOUT", Long.class)).isEqualTo(70_000L);
+    }
+
+    @Test
+    @DisplayName("스프링 배치의 실행 기록 테이블이 만들어져 있고, 아직 실행한 잡이 없어 비어 있다")
+    void t59() {
+        List<String> batchTableNames = jdbcTemplate.queryForList(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME LIKE 'BATCH\\_%' ORDER BY TABLE_NAME",
+                String.class
+        );
+
+        assertThat(batchTableNames).containsExactly(
+                "BATCH_JOB_EXECUTION",
+                "BATCH_JOB_EXECUTION_CONTEXT",
+                "BATCH_JOB_EXECUTION_PARAMS",
+                "BATCH_JOB_INSTANCE",
+                "BATCH_STEP_EXECUTION",
+                "BATCH_STEP_EXECUTION_CONTEXT"
+        );
+
+        batchTableNames.forEach(tableName ->
+                assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM " + tableName, Integer.class)).isZero()
+        );
+    }
+
+    @Test
+    @DisplayName("배치 테이블 생성 스크립트를 다시 실행해도(앱 재실행) 오류로 죽지 않고 테이블은 그대로다")
+    void t60() {
+        // 이미 테이블이 있는 DB 에 스크립트를 한 번 더 실행한다.
+        assertThatCode(() -> notProdDataSourceInitializer.afterPropertiesSet()).doesNotThrowAnyException();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME LIKE 'BATCH\\_%'", Integer.class
+        )).isEqualTo(6);
     }
 }
