@@ -263,7 +263,7 @@ class BackApplicationTests {
                 String.class
         );
 
-        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "PAYOUT_MEMBER", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
+        assertThat(tableNames).containsExactly("CASH_CASH_LOG", "CASH_MEMBER", "CASH_WALLET", "MARKET_CART", "MARKET_CART_ITEM", "MARKET_MEMBER", "MARKET_ORDER", "MARKET_ORDER_ITEM", "MARKET_PRODUCT", "MEMBER_MEMBER", "PAYOUT_MEMBER", "PAYOUT_PAYOUT", "PAYOUT_PAYOUT_ITEM", "POST_MEMBER", "POST_POST", "POST_POST_COMMENT");
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM MEMBER_MEMBER", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM POST_POST", Integer.class)).isEqualTo(6);
@@ -368,6 +368,10 @@ class BackApplicationTests {
                 "MARKET_ORDER_ITEM -> MARKET_ORDER",
                 "MARKET_ORDER_ITEM -> MARKET_PRODUCT",
                 "MARKET_PRODUCT -> MARKET_MEMBER",
+                "PAYOUT_PAYOUT -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_ITEM -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_ITEM -> PAYOUT_MEMBER",
+                "PAYOUT_PAYOUT_ITEM -> PAYOUT_PAYOUT",
                 "POST_POST -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_MEMBER",
                 "POST_POST_COMMENT -> POST_POST"
@@ -860,6 +864,22 @@ class BackApplicationTests {
         payoutFacade.syncMember(user1.toDto());
 
         assertThat(applicationEvents.stream(PayoutMemberCreatedEvent.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT", Integer.class)).isEqualTo(6);
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_MEMBER", Integer.class)).isEqualTo(6);
+    }
+
+    @Test
+    @DisplayName("회원마다 금액 0, 집행 전인 정산서가 1개씩 있고 정산 항목은 비어 있다")
+    void t53() {
+        List<Map<String, Object>> payouts = jdbcTemplate.queryForList(
+                "SELECT PAYEE_ID, AMOUNT, PAYOUT_DATE FROM PAYOUT_PAYOUT ORDER BY PAYEE_ID"
+        );
+
+        assertThat(payouts).extracting(row -> row.get("PAYEE_ID")).containsExactly(1, 2, 3, 4, 5, 6);
+        assertThat(payouts).allSatisfy(row -> {
+            assertThat(row.get("AMOUNT")).isEqualTo(0L);
+            assertThat(row.get("PAYOUT_DATE")).isNull();
+        });
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM PAYOUT_PAYOUT_ITEM", Integer.class)).isZero();
     }
 }
